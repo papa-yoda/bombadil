@@ -1,0 +1,737 @@
+"use client";
+
+import { deleteBook, deleteFormat, deleteStoredEbook, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook } from "@/lib/api";
+import { Book, Format, ITEM_TYPES, ItemType, Status, STATUS_ORDER } from "@/lib/types";
+import { Check, Download, ImageIcon, Link, Pause, Pencil, Play, RefreshCw, Tablet, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { DialogContent } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import BookCover from "./BookCover";
+import CoverSearchPanel from "./CoverSearchPanel";
+import RatingStars from "./RatingStars";
+import SendToKOReader from "@/components/SendToKOReader";
+import BookHighlights from "./BookHighlights";
+import SimilarBooks from "./SimilarBooks";
+
+const GENRES = [
+  "Fiction", "Non-Fiction", "Fantasy", "Science Fiction", "Literary Fiction",
+  "Mystery", "Thriller", "Romance", "Horror", "Historical Fiction",
+  "Biography", "Philosophy", "Religion", "Self-Help", "Poetry",
+];
+
+const METADATA_FIELDS = [
+  "title", "author", "pages", "year_published", "format", "isbn",
+  "edition", "cover_url", "goodreads_url", "genres", "item_type", "source_url",
+] as const;
+
+interface Props {
+  book: Book;
+  onClose: () => void;
+  onUpdated: (book: Book) => void;
+  onImported: (book: Book) => void;
+  onDeleted: (id: number) => void;
+  lists: string[];
+  presentation?: "sheet" | "dialog";
+  restoreFocus?: () => void;
+}
+
+export default function BookModal({ book, onClose, onUpdated, onImported, onDeleted, lists, presentation = "sheet", restoreFocus }: Props) {
+  const [draft, setDraft] = useState<Partial<Book>>({});
+  const [editingBook, setEditingBook] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingFormat, setDeletingFormat] = useState<string | null>(null);
+  const [removingFormat, setRemovingFormat] = useState(false);
+  const [showCoverSearch, setShowCoverSearch] = useState(false);
+  const [linkedDocs, setLinkedDocs] = useState<KoSyncDocument[] | null>(null);
+  const [unlinkedDocs, setUnlinkedDocs] = useState<KoSyncDocument[]>([]);
+  const [reindexing, setReindexing] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [unlinking, setUnlinking] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const form = { ...book, ...draft };
+  const builtinStorage = book.ebook_storage === "builtin";
+  const ebookFormats = builtinStorage ? (book.stored_ebook ? ["EPUB"] : []) : book.calibre_formats;
+  const hasChanges = Object.keys(draft).length > 0;
+  const isDialog = presentation === "dialog";
+  const Content = isDialog ? DialogContent : SheetContent;
+  const manualProgress = linkedDocs?.length === 0;
+  const syncBusy = linking || reindexing || unlinking !== null;
+  const totalPages = form.pages && form.pages > 0 ? form.pages : null;
+  const progress = manualProgress ? form.progress : book.progress;
+  const currentPage = (manualProgress ? form.current_page : book.current_page)
+    ?? (totalPages && progress != null ? Math.round(totalPages * progress) : null);
+  const trackedProgress = totalPages && currentPage != null ? currentPage / totalPages : progress;
+  const progressPercent = trackedProgress == null
+    ? null
+    : Math.round(Math.max(0, Math.min(1, trackedProgress)) * 100);
+  const progressValue = totalPages ? currentPage : progressPercent;
+  const progressLabel = totalPages ? "Current page" : "Reading progress percentage";
+
+  useEffect(() => {
+    getDocumentsForBook(book.id).then(setLinkedDocs).catch(() => setSyncError("Could not load KOReader documents."));
+    getUnlinkedDocuments().then(setUnlinkedDocs).catch(() => setSyncError("Could not load KOReader documents."));
+  }, [book.id]);
+
+  useEffect(() => {
+    if (!hasChanges) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [hasChanges]);
+
+  function requestClose() {
+    if (saving || uploading || removingFormat || syncBusy) return;
+    if (!hasChanges || window.confirm("Close this book without saving your changes?")) onClose();
+  }
+
+  const refreshSync = async () => {
+    const [docs, unlinked, updated] = await Promise.all([
+      getDocumentsForBook(book.id),
+      getUnlinkedDocuments(),
+      getBook(book.id),
+    ]);
+    if (docs.length > 0) {
+      setDraft((previous) => {
+        const next = { ...previous };
+        delete next.current_page;
+        delete next.progress;
+        return next;
+      });
+    }
+    setLinkedDocs(docs);
+    setUnlinkedDocs(unlinked);
+    onUpdated(updated);
+  };
+
+  const handleUnlink = async (document: string) => {
+    setUnlinking(document);
+    setSyncError(null);
+    try {
+      await unlinkDocument(document, book.id);
+      setLinkedDocs((docs) => docs?.filter((doc) => doc.document !== document) ?? null);
+      await refreshSync();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Could not remove the KOReader link.");
+    } finally {
+      setUnlinking(null);
+    }
+  };
+
+  const set = <K extends keyof Book>(field: K, value: Book[K]) => {
+    setSaved(false);
+    setDraft((previous) => {
+      const next = { ...previous };
+      const original = book[field];
+      const same = value === original || (Array.isArray(value) && Array.isArray(original)
+        && value.length === original.length && value.every((item) => original.includes(item)));
+      if (same) {
+        delete next[field];
+      } else {
+        next[field] = value;
+      }
+      return next;
+    });
+  };
+
+  const cancelBookEdit = () => {
+    setDraft((previous) => {
+      const next = { ...previous };
+      for (const field of METADATA_FIELDS) delete next[field];
+      return next;
+    });
+    setEditingBook(false);
+    setShowCoverSearch(false);
+    setUploadError(null);
+    setDeletingFormat(null);
+    setConfirmDelete(false);
+    setSaveError(null);
+  };
+
+  function requestCancelEdit() {
+    if (METADATA_FIELDS.some((field) => field in draft)
+      && !window.confirm("Cancel editing and discard changes to the book details?")) return;
+    cancelBookEdit();
+  }
+
+  const toggleGenre = (g: string) =>
+    set("genres", form.genres?.includes(g)
+      ? form.genres.filter((x) => x !== g)
+      : [...(form.genres ?? []), g]);
+
+  const toggleList = (l: string) =>
+    set("lists", form.lists?.includes(l)
+      ? form.lists.filter((x) => x !== l)
+      : [...(form.lists ?? []), l]);
+
+  const save = async (status?: Status) => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const updated = await updateBook(book.id, status ? { ...draft, status } : draft);
+      onUpdated(updated);
+      setDraft({});
+      cancelBookEdit();
+      setSaved(true);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const updated = await uploadEbook(book.id, file);
+      onUpdated(updated);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleDeleteFormat = async (format: string) => {
+    setRemovingFormat(true);
+    setUploadError(null);
+    try {
+      if (builtinStorage) await deleteStoredEbook(book.id);
+      else if (book.calibre_id !== null) await deleteFormat(book.calibre_id, format);
+      onUpdated(await getBook(book.id));
+      setDeletingFormat(null);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Could not remove the file.");
+    } finally {
+      setRemovingFormat(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    await deleteBook(book.id);
+    onDeleted(book.id);
+    onClose();
+  };
+
+  return (
+    <Sheet open onOpenChange={(open) => { if (!open) requestClose(); }}>
+      <Content
+        className={isDialog
+          ? "flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-xl p-0"
+          : "max-w-lg w-full p-0"}
+        aria-describedby={undefined}
+        onCloseAutoFocus={restoreFocus ? (event) => { event.preventDefault(); restoreFocus(); } : undefined}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={builtinStorage ? ".epub" : ".epub,.pdf,.mobi,.azw3,.cbz,.cbr,.fb2"}
+          onChange={handleUpload}
+          className="hidden"
+        />
+        <ScrollArea className="min-h-0 flex-1">
+          <fieldset disabled={saving} className="min-w-0 space-y-5 border-b p-6">
+            <div className="flex items-start gap-4 pr-5">
+              <BookCover url={form.cover_url ?? null} calibreCoverUrl={form.calibre_cover_url} title={form.title ?? ""} size="md" />
+              <div className="flex-1 min-w-0">
+                <SheetTitle className={editingBook ? "sr-only" : "break-words font-bold font-[family-name:var(--font-serif)]"}>
+                  {editingBook ? "Edit book" : book.title}
+                </SheetTitle>
+                {editingBook ? (
+                  <div className="space-y-2">
+                    <Input autoFocus aria-label="Title" value={form.title} onChange={(e) => set("title", e.target.value)} />
+                    <Input aria-label="Author" value={form.author ?? ""} onChange={(e) => set("author", e.target.value || null)} placeholder="Author" />
+                  </div>
+                ) : (
+                  book.author && <p className="mt-1 break-words text-sm text-[hsl(var(--muted-foreground))]">{book.author}</p>
+                )}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={18} />
+                  {!editingBook && (
+                    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { setSaved(false); setEditingBook(true); }}>
+                      <Pencil size={14} />
+                      Edit book
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <section className="space-y-4" aria-labelledby="book-details-heading">
+              <h3 id="book-details-heading" className="text-sm font-semibold">Book details</h3>
+              {editingBook ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <Field label="Pages">
+                      <Input aria-label="Pages" type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
+                    </Field>
+                    <Field label="Year">
+                      <Input aria-label="Publication year" type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
+                    </Field>
+                  </div>
+                  <Field label="Type">
+                    <Select value={form.item_type ?? "none"} onValueChange={(value) => set("item_type", value === "none" ? null : value as ItemType)}>
+                      <SelectTrigger aria-label="Reading item type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Unspecified</SelectItem>
+                        {ITEM_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+
+                  <Field label="Source URL">
+                    <Input type="url" aria-label="Source URL" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
+                  </Field>
+
+                  <Field label="Format">
+                    <Select value={form.format ?? "none"} onValueChange={(v) => set("format", v === "none" ? null : v as Format)}>
+                      <SelectTrigger aria-label="Book format">
+                        <SelectValue placeholder="—" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">—</SelectItem>
+                        {(["Physical", "eBook", "Audiobook"] as Format[]).map((f) => (
+                          <SelectItem key={f} value={f}>{f}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+
+                  <Field label="ISBN">
+                    <Input aria-label="ISBN" value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
+                  </Field>
+
+                  <Field label="Edition / Translation">
+                    <Input aria-label="Edition or translation" value={form.edition ?? ""} onChange={(e) => set("edition", e.target.value || null)} />
+                  </Field>
+
+                  <Field label="Cover URL">
+                    <div className="flex gap-2">
+                      <Input aria-label="Cover URL" className="text-xs flex-1" value={form.cover_url ?? ""} onChange={(e) => set("cover_url", e.target.value || null)} />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1 flex-shrink-0"
+                        onClick={() => setShowCoverSearch(!showCoverSearch)}
+                      >
+                        <ImageIcon size={14} />
+                        Search
+                      </Button>
+                    </div>
+                    {showCoverSearch && (
+                      <CoverSearchPanel
+                        defaultQuery={`${form.title ?? ""} ${form.author ?? ""}`.trim()}
+                        isbn={form.isbn ?? undefined}
+                        onSelect={(url) => { set("cover_url", url); setShowCoverSearch(false); }}
+                        onClose={() => setShowCoverSearch(false)}
+                      />
+                    )}
+                  </Field>
+
+                  <Field label="Goodreads URL">
+                    <Input aria-label="Goodreads URL" className="text-xs" value={form.goodreads_url ?? ""} onChange={(e) => set("goodreads_url", e.target.value || null)} />
+                  </Field>
+
+                  <Field label="Genres">
+                    <div className="flex flex-wrap gap-2">
+                      {GENRES.map((g) => (
+                        <Button
+                          key={g}
+                          type="button"
+                          size="sm"
+                          variant={form.genres?.includes(g) ? "default" : "outline"}
+                          onClick={() => toggleGenre(g)}
+                          className="rounded-full h-7 text-xs"
+                        >
+                          {g}
+                        </Button>
+                      ))}
+                    </div>
+                  </Field>
+                </div>
+              ) : (
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  <BookDetail label="Type" value={book.item_type} />
+                  <BookDetail label="Source" value={book.source_url && /^https?:\/\//i.test(book.source_url) && (
+                    <a href={book.source_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open source</a>
+                  )} />
+                  <BookDetail label="Pages" value={book.pages} />
+                  <BookDetail label="Year" value={book.year_published} />
+                  <BookDetail label="Format" value={book.format} />
+                  <BookDetail label="ISBN" value={book.isbn} />
+                  <BookDetail label="Edition / Translation" value={book.edition} />
+                  <BookDetail label="Genres" value={book.genres.join(", ")} />
+                  <BookDetail label="Goodreads" value={book.goodreads_url && /^https?:\/\//i.test(book.goodreads_url) && (
+                    <a href={book.goodreads_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">View on Goodreads</a>
+                  )} />
+                </dl>
+              )}
+
+              {book.ebook_library_available && (editingBook || ebookFormats.length > 0) && (
+                <Field label="eBook File">
+                  {ebookFormats.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {ebookFormats.map((fmt) => (
+                        editingBook && deletingFormat === fmt ? (
+                          <div key={fmt} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-md border border-[hsl(var(--destructive))]">
+                            <span className="text-[hsl(var(--destructive))]">Delete {fmt}?</span>
+                            <button
+                              className="text-[hsl(var(--destructive))] font-medium hover:underline"
+                              disabled={removingFormat || uploading}
+                              onClick={() => handleDeleteFormat(fmt)}
+                            >{removingFormat ? "Removing…" : "Yes"}</button>
+                            <button
+                              className="text-[hsl(var(--muted-foreground))] hover:underline"
+                              disabled={removingFormat}
+                              onClick={() => setDeletingFormat(null)}
+                            >No</button>
+                          </div>
+                        ) : (
+                          <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
+                            <a
+                              href={builtinStorage ? getStoredEbookUrl(book.id) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
+                            >
+                              <Download size={14} />
+                              {fmt}
+                            </a>
+                            {editingBook && <button
+                              onClick={() => setDeletingFormat(fmt)}
+                              className="px-1.5 py-1.5 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))] hover:bg-[hsl(var(--muted))] transition-colors border-l"
+                              title={`Delete ${fmt}`}
+                            >
+                              <X size={12} />
+                            </button>}
+                          </div>
+                        )
+                      ))}
+                      {editingBook && (
+                        <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
+                          <Upload size={14} />
+                          {uploading ? "Uploading…" : builtinStorage ? "Replace EPUB" : "Add format"}
+                        </Button>
+                      )}
+                    </div>
+                  ) : editingBook ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={uploading || removingFormat}
+                      >
+                        <Upload size={14} />
+                        {uploading ? "Uploading..." : "Upload eBook"}
+                      </Button>
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                        {builtinStorage ? "EPUB" : "EPUB, PDF, MOBI, AZW3"}
+                      </span>
+                    </div>
+                  ) : null}
+                  {editingBook && (
+                    <p className="text-xs text-[hsl(var(--muted-foreground))]">File changes take effect immediately.</p>
+                  )}
+                  {builtinStorage && book.stored_ebook && <SendToKOReader bookId={book.id} />}
+                  {uploadError && (
+                    <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
+                  )}
+                </Field>
+              )}
+            </section>
+          </fieldset>
+
+          <fieldset disabled={saving} className="min-w-0 space-y-5 p-6">
+            <Field label="Status">
+              <div className="flex items-center gap-1">
+                <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
+                  <SelectTrigger className="min-w-0 flex-1" aria-label="Reading status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {!editingBook && (
+                  <>
+                    {book.status === "Reading" && (
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy}>
+                        <Pause />
+                      </Button>
+                    )}
+                    {book.status === "Paused" && (
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Resume reading" title="Resume reading" onClick={() => save("Reading")} disabled={syncBusy}>
+                        <Play />
+                      </Button>
+                    )}
+                    {book.status !== "Finished" && (
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Mark finished" title="Mark finished" onClick={() => save("Finished")} disabled={syncBusy}>
+                        <Check />
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </Field>
+
+            <section className="space-y-3" aria-labelledby="reading-progress-heading">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 id="reading-progress-heading" className="text-sm font-semibold">Reading progress</h3>
+                {linkedDocs !== null && (
+                  <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                    {manualProgress ? "Manual" : "Automated"}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2">
+                <div
+                  role="progressbar"
+                  aria-labelledby="reading-progress-heading"
+                  aria-valuenow={progressPercent ?? undefined}
+                  className="h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]"
+                >
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-all motion-reduce:transition-none"
+                    style={{ width: `${progressPercent ?? 0}%` }}
+                  />
+                </div>
+                <div className="flex min-h-8 items-center gap-2 text-sm tabular-nums">
+                  {totalPages && <span>Page</span>}
+                  {manualProgress ? (
+                    <Input
+                      type="number"
+                      aria-label={progressLabel}
+                      min={0}
+                      max={totalPages ?? 100}
+                      step={1}
+                      disabled={syncBusy}
+                      className="h-8 w-20"
+                      value={progressValue ?? ""}
+                      placeholder="—"
+                      onChange={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        const maximum = totalPages ?? 100;
+                        const amount = Number.isFinite(value)
+                          ? Math.max(0, Math.min(maximum, Math.round(value)))
+                          : null;
+                        if (totalPages) set("current_page", amount);
+                        set("progress", amount == null ? null : amount / maximum);
+                      }}
+                    />
+                  ) : (
+                    <span>{progressValue ?? "—"}</span>
+                  )}
+                  <span>{totalPages ? `of ${totalPages}` : "%"}</span>
+                </div>
+              </div>
+              <dl className="grid grid-cols-2 gap-4 text-sm">
+                <BookDetail label="Started" value={book.date_started ?? "—"} />
+                <BookDetail label="Finished" value={book.date_finished ?? "—"} />
+              </dl>
+
+              {linkedDocs && linkedDocs.length > 0 ? (
+                <div className="space-y-2">
+                  {linkedDocs.map((doc) => (
+                    <div key={doc.document} className="flex items-center gap-2 p-2 rounded-md border text-xs">
+                      <Tablet size={14} className="text-[hsl(var(--muted-foreground))] flex-shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <p className="break-words font-medium">{doc.device || "Unknown device"}</p>
+                        {doc.updated_at && (
+                          <p className="text-muted-foreground">
+                            Last sync: {new Date(doc.updated_at).toLocaleDateString()}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0"
+                        aria-label={`Remove KOReader sync for ${doc.device || "unknown device"}`}
+                        title="Remove KOReader sync"
+                        disabled={unlinking !== null}
+                        onClick={() => handleUnlink(doc.document)}
+                      >
+                        <Trash2 size={15} />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {linkedDocs?.length === 0 && (
+                <>
+                  <div className="flex items-center gap-1">
+                    {unlinkedDocs.length > 0 && (
+                      <Select value="" disabled={syncBusy} onValueChange={async (docHash) => {
+                        setLinking(true);
+                        setSyncError(null);
+                        try {
+                          await linkDocument(docHash, book.id);
+                          await refreshSync();
+                        } catch (err) {
+                          setSyncError(err instanceof Error ? err.message : "Could not link the KOReader document.");
+                        } finally {
+                          setLinking(false);
+                        }
+                      }}>
+                        <SelectTrigger className="min-w-0 flex-1 text-xs" aria-label="Link a KOReader document">
+                          <div className="flex items-center gap-1">
+                            <Link size={12} />
+                            <span>{linking ? "Linking…" : `Link document (${unlinkedDocs.length})`}</span>
+                          </div>
+                        </SelectTrigger>
+                        <SelectContent className="max-w-[var(--radix-select-content-available-width)]">
+                          {unlinkedDocs.map((doc) => (
+                            <SelectItem key={doc.document} value={doc.document} className="min-h-11 text-xs">
+                              <span className="block break-all font-medium">
+                                {doc.title || doc.filename || `Unknown document (${doc.document.slice(0, 12)}…)`}
+                              </span>
+                              <span className="block break-words text-[hsl(var(--muted-foreground))]">
+                                {[
+                                  doc.title && doc.filename,
+                                  doc.device,
+                                  doc.percentage != null && `${Math.round(doc.percentage * 100)}%`,
+                                  doc.updated_at && new Date(doc.updated_at).toLocaleString(),
+                                ].filter(Boolean).join(" · ")}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0"
+                      aria-label={reindexing ? "Matching existing syncs" : "Match existing syncs"}
+                      title="Match existing syncs"
+                      disabled={syncBusy}
+                      onClick={async () => {
+                        setReindexing(true);
+                        setSyncError(null);
+                        try {
+                          await reindexHashes();
+                          await refreshSync();
+                        } catch (err) {
+                          setSyncError(err instanceof Error ? err.message : "Could not match KOReader documents.");
+                        } finally {
+                          setReindexing(false);
+                        }
+                      }}
+                    >
+                      <RefreshCw className={reindexing ? "motion-safe:animate-spin" : ""} />
+                    </Button>
+                  </div>
+                  {unlinkedDocs.some((doc) => !doc.title && !doc.filename) && (
+                    <p className="mt-2 text-xs text-[hsl(var(--muted-foreground))]">
+                      For unnamed documents, enable Send document metadata in KOReader’s Progress Sync settings, then push progress again.
+                    </p>
+                  )}
+                </>
+              )}
+              {book.status !== "Finished" && book.status !== "DNF" && linkedDocs?.[0]?.meets_completion_threshold && (
+                <p className="mt-2 text-xs text-[hsl(var(--muted-foreground))]">KOReader is near the end. Use Mark finished to confirm completion.</p>
+              )}
+              {syncError && <p role="alert" className="mt-2 text-xs text-[hsl(var(--destructive))]">{syncError}</p>}
+            </section>
+
+            <SimilarBooks key={book.id} bookId={book.id} onImported={onImported} />
+
+            {lists.length > 0 && (
+              <Field label="Lists">
+                <div className="flex flex-wrap gap-2">
+                  {lists.map((l) => (
+                    <Button
+                      key={l}
+                      type="button"
+                      size="sm"
+                      variant={form.lists?.includes(l) ? "secondary" : "outline"}
+                      onClick={() => toggleList(l)}
+                      className="rounded-full h-7 text-xs"
+                    >
+                      {l}
+                    </Button>
+                  ))}
+                </div>
+              </Field>
+            )}
+
+            <BookHighlights key={book.id} bookId={book.id} title={book.title} author={book.author} />
+          </fieldset>
+        </ScrollArea>
+
+        {/* Footer */}
+        <div className="p-6 border-t flex flex-wrap gap-3 justify-between items-center flex-shrink-0 bg-[hsl(var(--background))]">
+          <div className="min-w-0">
+            {editingBook && (confirmDelete ? (
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-[hsl(var(--destructive))] whitespace-nowrap">
+                  {!builtinStorage && book.ebook_library_available && book.calibre_id ? "Remove from library + Calibre?" : "Delete this book?"}
+                </span>
+                <Button variant="destructive" size="sm" onClick={handleDelete} disabled={saving || uploading || removingFormat}>Yes</Button>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>No</Button>
+              </div>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete book"
+                onClick={() => setConfirmDelete(true)}
+                className="text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))]"
+              >
+                <Trash2 size={18} />
+              </Button>
+            ))}
+            {saveError && <p role="alert" className="text-sm text-[hsl(var(--destructive))]">{saveError}</p>}
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={editingBook ? requestCancelEdit : requestClose} disabled={saving || uploading || removingFormat}>
+              {editingBook ? "Cancel edit" : "Close"}
+            </Button>
+            <Button onClick={() => save()} disabled={saving || !hasChanges || uploading || removingFormat || syncBusy} className="gap-1.5">
+              {saved ? <><Check size={16} /> Saved</> : saving ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      </Content>
+    </Sheet>
+  );
+}
+
+function BookDetail({ label, value }: { label: string; value: React.ReactNode }) {
+  if (value == null || value === "" || value === false) return null;
+  return (
+    <div>
+      <dt className="text-xs text-[hsl(var(--muted-foreground))]">{label}</dt>
+      <dd className="mt-0.5 break-words">{value}</dd>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
+}

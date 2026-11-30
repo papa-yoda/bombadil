@@ -1,0 +1,42 @@
+import SettingsSave from "./_components/SettingsSave";
+import SettingsNavigation from "./_components/SettingsNavigation";
+import AiSettings from "./ai/AiSettings";
+import AppearanceSettings from "./appearance/AppearanceSettings";
+import KOReaderSetup from "./koreader/KOReaderSetup";
+import EbookStorage from "./library/EbookStorage";
+import { settingsSections } from "./sections";
+
+const content = {
+  ai: { description: "Manage providers and prompts.", component: <AiSettings /> },
+  library: { description: "Manage ebook files and optional Calibre access.", component: <EbookStorage /> },
+  koreader: { description: "Set up progress sync, ebook delivery, and highlights.", component: <KOReaderSetup /> },
+  appearance: { description: "Choose a theme for this device.", component: <AppearanceSettings /> },
+};
+
+export default function SettingsPage() {
+  return (
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-4 pt-4 sm:px-6">
+      <h1 className="mb-3 shrink-0 font-[family-name:var(--font-serif)] text-3xl font-semibold">Settings</h1>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[10rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-8">
+        <SettingsNavigation />
+        <SettingsSave>
+          {settingsSections.map(({ id, label }) => (
+            <section
+              key={id}
+              id={id}
+              aria-labelledby={`${id}-heading`}
+              tabIndex={-1}
+              className="scroll-mt-1 space-y-3 rounded-xl border bg-muted/25 p-3 focus:outline-none lg:p-4"
+            >
+              <header className="px-1">
+                <h2 id={`${id}-heading`} className="font-[family-name:var(--font-serif)] text-2xl font-semibold">{label}</h2>
+                <p className="text-sm text-muted-foreground">{content[id].description}</p>
+              </header>
+              {content[id].component}
+            </section>
+          ))}
+        </SettingsSave>
+      </div>
+    </div>
+  );
+}

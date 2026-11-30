@@ -1,0 +1,27 @@
+services:
+  backend:
+    build: ./backend
+    volumes:
+      - reading-data:/data
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ""
+        BOOKS_API_URL: http://backend:8000
+    environment:
+      HOSTNAME: 0.0.0.0
+      BOOKS_API_URL: http://backend:8000
+    ports:
+      - "${READING_TRACKER_BIND_IP:-127.0.0.1}:${READING_TRACKER_PORT:-3201}:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  reading-data:
