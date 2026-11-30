@@ -12,17 +12,12 @@ import { DialogContent } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import BookCover from "./BookCover";
+import BookLabelPicker, { keepLabelPickerOpen } from "./BookLabelPicker";
 import CoverSearchPanel from "./CoverSearchPanel";
 import RatingStars from "./RatingStars";
 import SendToKOReader from "@/components/SendToKOReader";
 import BookHighlights from "./BookHighlights";
 import SimilarBooks from "./SimilarBooks";
-
-const GENRES = [
-  "Fiction", "Non-Fiction", "Fantasy", "Science Fiction", "Literary Fiction",
-  "Mystery", "Thriller", "Romance", "Horror", "Historical Fiction",
-  "Biography", "Philosophy", "Religion", "Self-Help", "Poetry",
-];
 
 const METADATA_FIELDS = [
   "title", "author", "pages", "year_published", "format", "isbn",
@@ -35,12 +30,11 @@ interface Props {
   onUpdated: (book: Book) => void;
   onImported: (book: Book) => void;
   onDeleted: (id: number) => void;
-  lists: string[];
   presentation?: "sheet" | "dialog";
   restoreFocus?: () => void;
 }
 
-export default function BookModal({ book, onClose, onUpdated, onImported, onDeleted, lists, presentation = "sheet", restoreFocus }: Props) {
+export default function BookModal({ book, onClose, onUpdated, onImported, onDeleted, presentation = "sheet", restoreFocus }: Props) {
   const [draft, setDraft] = useState<Partial<Book>>({});
   const [editingBook, setEditingBook] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -167,16 +161,6 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     cancelBookEdit();
   }
 
-  const toggleGenre = (g: string) =>
-    set("genres", form.genres?.includes(g)
-      ? form.genres.filter((x) => x !== g)
-      : [...(form.genres ?? []), g]);
-
-  const toggleList = (l: string) =>
-    set("lists", form.lists?.includes(l)
-      ? form.lists.filter((x) => x !== l)
-      : [...(form.lists ?? []), l]);
-
   const save = async (status?: Status) => {
     setSaving(true);
     setSaveError(null);
@@ -237,6 +221,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
           ? "flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-xl p-0"
           : "max-w-lg w-full p-0"}
         aria-describedby={undefined}
+        onEscapeKeyDown={keepLabelPickerOpen}
         onCloseAutoFocus={restoreFocus ? (event) => { event.preventDefault(); restoreFocus(); } : undefined}
       >
         <input
@@ -349,22 +334,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                     <Input aria-label="Goodreads URL" className="text-xs" value={form.goodreads_url ?? ""} onChange={(e) => set("goodreads_url", e.target.value || null)} />
                   </Field>
 
-                  <Field label="Genres">
-                    <div className="flex flex-wrap gap-2">
-                      {GENRES.map((g) => (
-                        <Button
-                          key={g}
-                          type="button"
-                          size="sm"
-                          variant={form.genres?.includes(g) ? "default" : "outline"}
-                          onClick={() => toggleGenre(g)}
-                          className="rounded-full h-7 text-xs"
-                        >
-                          {g}
-                        </Button>
-                      ))}
-                    </div>
-                  </Field>
+                  <BookLabelPicker kind="genre" selected={form.genres} onChange={(value) => set("genres", value)} />
                 </div>
               ) : (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -656,24 +626,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
 
             <SimilarBooks key={book.id} bookId={book.id} onImported={onImported} />
 
-            {lists.length > 0 && (
-              <Field label="Lists">
-                <div className="flex flex-wrap gap-2">
-                  {lists.map((l) => (
-                    <Button
-                      key={l}
-                      type="button"
-                      size="sm"
-                      variant={form.lists?.includes(l) ? "secondary" : "outline"}
-                      onClick={() => toggleList(l)}
-                      className="rounded-full h-7 text-xs"
-                    >
-                      {l}
-                    </Button>
-                  ))}
-                </div>
-              </Field>
-            )}
+            <BookLabelPicker kind="list" selected={form.lists} onChange={(value) => set("lists", value)} />
 
             <BookHighlights key={book.id} bookId={book.id} title={book.title} author={book.author} />
           </fieldset>

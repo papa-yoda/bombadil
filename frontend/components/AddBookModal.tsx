@@ -17,21 +17,15 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import BookCover from "./BookCover";
+import BookLabelPicker, { keepLabelPickerOpen } from "./BookLabelPicker";
 import CoverSearchPanel from "./CoverSearchPanel";
 
 interface Props {
   onClose: () => void;
   onAdded: (book: Book) => void;
-  lists: string[];
 }
 
-const GENRES = [
-  "Fiction", "Non-Fiction", "Fantasy", "Science Fiction", "Literary Fiction",
-  "Mystery", "Thriller", "Romance", "Horror", "Historical Fiction",
-  "Biography", "Philosophy", "Religion", "Self-Help", "Poetry",
-];
-
-export default function AddBookModal({ onClose, onAdded, lists }: Props) {
+export default function AddBookModal({ onClose, onAdded }: Props) {
   const [query, setQuery] = useState("");
   const [authorQuery, setAuthorQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -117,16 +111,6 @@ export default function AddBookModal({ onClose, onAdded, lists }: Props) {
   const set = (field: keyof Book, value: unknown) =>
     setForm((f) => ({ ...f, [field]: value }));
 
-  const toggleGenre = (g: string) =>
-    set("genres", form.genres?.includes(g)
-      ? form.genres.filter((x) => x !== g)
-      : [...(form.genres ?? []), g]);
-
-  const toggleList = (l: string) =>
-    set("lists", form.lists?.includes(l)
-      ? form.lists.filter((x) => x !== l)
-      : [...(form.lists ?? []), l]);
-
   const save = async () => {
     if (!form.title?.trim()) return;
     setSaving(true);
@@ -154,7 +138,7 @@ export default function AddBookModal({ onClose, onAdded, lists }: Props) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden p-0 gap-0">
+      <DialogContent onEscapeKeyDown={keepLabelPickerOpen} className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden p-0 gap-0">
         <DialogHeader className="px-6 py-4 border-b flex-shrink-0">
           <DialogTitle>Add a reading item</DialogTitle>
         </DialogHeader>
@@ -350,35 +334,8 @@ export default function AddBookModal({ onClose, onAdded, lists }: Props) {
               </div>
             )}
 
-            <div>
-              <Label className="mb-2 block">Genres</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {Array.from(new Set([...GENRES, ...(form.genres ?? [])])).map((g) => (
-                  <Button key={g} type="button" size="sm"
-                    variant={form.genres?.includes(g) ? "default" : "outline"}
-                    onClick={() => toggleGenre(g)}
-                    className="rounded-full h-7 text-xs">
-                    {g}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            {lists.length > 0 && (
-              <div>
-                <Label className="mb-2 block">Lists</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {lists.map((l) => (
-                    <Button key={l} type="button" size="sm"
-                      variant={form.lists?.includes(l) ? "secondary" : "outline"}
-                      onClick={() => toggleList(l)}
-                      className="rounded-full h-7 text-xs">
-                      {l}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <BookLabelPicker kind="genre" selected={form.genres ?? []} onChange={(value) => set("genres", value)} />
+            <BookLabelPicker kind="list" selected={form.lists ?? []} onChange={(value) => set("lists", value)} />
 
             <div className="space-y-1.5">
               <Label>eBook File (optional)</Label>

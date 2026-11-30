@@ -159,6 +159,11 @@ def list_books(
     return {"books": books, "total": len(books)}
 
 
+@router.get("/genres", response_model=list[str])
+def list_genres(conn: sqlite3.Connection = Depends(get_db)):
+    return [row["name"] for row in conn.execute("SELECT name FROM genres ORDER BY name COLLATE NOCASE")]
+
+
 @router.get("/{book_id}", response_model=BookResponse)
 @integration_operation
 def get_book(book_id: int, conn: sqlite3.Connection = Depends(get_db)):

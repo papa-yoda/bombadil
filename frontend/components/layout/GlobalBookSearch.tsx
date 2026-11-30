@@ -5,14 +5,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import BookModal from "@/components/BookModal";
 import { publishBookChange } from "@/lib/bookChanges";
 import { Input } from "@/components/ui/input";
-import { getBooks, getLists } from "@/lib/api";
+import { getBooks } from "@/lib/api";
 import type { Book } from "@/lib/types";
 
 export default function GlobalBookSearch({ className }: { className?: string }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Book | null>(null);
-  const [listNames, setListNames] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -48,7 +47,6 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
     setQuery("");
     setResult(null);
     close();
-    void getLists().then((lists) => setListNames(lists.map(({ name }) => name))).catch(() => {});
   }
 
   return (
@@ -111,7 +109,7 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
         </div>
       </div>
       {selected && (
-        <BookModal key={selected.id} book={selected} lists={listNames} presentation="dialog"
+        <BookModal key={selected.id} book={selected} presentation="dialog"
           onClose={() => setSelected(null)} restoreFocus={() => input.current?.focus()}
           onUpdated={(book) => { setSelected(book); publishBookChange({ book }); }}
           onImported={(book) => publishBookChange({ book })}
