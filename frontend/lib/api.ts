@@ -54,6 +54,8 @@ export const getBooks = (params?: { status?: string; search?: string; limit?: nu
   return request<{ books: Book[]; total: number }>(`/api/books${q ? `?${q}` : ""}`, { signal });
 };
 
+export const getGenres = () => request<string[]>("/api/books/genres");
+
 export const getBook = (id: number) => request<Book>(`/api/books/${id}`);
 
 export const createBook = (data: Partial<Book>) =>

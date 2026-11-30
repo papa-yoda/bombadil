@@ -5,8 +5,8 @@ import AddBookModal from "@/components/AddBookModal";
 import BookModal from "@/components/BookModal";
 import KanbanBoard from "@/components/KanbanBoard";
 import { Button } from "@/components/ui/button";
-import { getBook, getBooks, getLists } from "@/lib/api";
-import { Book, ListItem } from "@/lib/types";
+import { getBook, getBooks } from "@/lib/api";
+import { Book } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Plus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -39,7 +39,6 @@ function OpenSearchResult({ books, onSelect }: { books: Book[]; onSelect: (book:
 
 export default function HomePage() {
   const [books, setBooks] = useState<Book[]>([]);
-  const [lists, setLists] = useState<ListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -48,10 +47,9 @@ export default function HomePage() {
   useBookChanges((change) => setBooks((current) => applyBookChange(current, change)));
 
   useEffect(() => {
-    Promise.all([getBooks(), getLists()])
-      .then(([b, l]) => {
+    getBooks()
+      .then((b) => {
         setBooks(b.books);
-        setLists(l);
         setLoading(false);
       })
       .catch((err) => {
@@ -79,7 +77,6 @@ export default function HomePage() {
     setSelectedBook(null);
   }
 
-  const listNames = lists.map((l) => l.name);
 
   if (loading) {
     return (
@@ -142,7 +139,6 @@ export default function HomePage() {
       {selectedBook && (
         <BookModal
           book={selectedBook}
-          lists={listNames}
           onClose={closeBook}
           onUpdated={(updated) => {
             setBooks((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
@@ -160,7 +156,6 @@ export default function HomePage() {
 
       {addOpen && (
         <AddBookModal
-          lists={listNames}
           onClose={() => setAddOpen(false)}
           onAdded={(book) => {
             setBooks((bs) => [...bs, book]);

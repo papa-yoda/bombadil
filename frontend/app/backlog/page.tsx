@@ -373,7 +373,6 @@ export default function BacklogPage() {
       {selectedBook && (
         <BookModal
           book={selectedBook}
-          lists={listNames}
           onClose={() => setSelectedBook(null)}
           onUpdated={(updated) => {
             if (updated.status !== "TBR") {

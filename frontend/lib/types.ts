@@ -96,7 +96,7 @@ export type Resolution = "day" | "week" | "month";
 export type TimeRange = "current_year" | "previous_year" | "trailing_1y" | "all";
 
 export const STATUS_ORDER: Status[] = ["TBR", "Up Next", "Reading", "Paused", "Finished", "DNF"];
-export const BOARD_STATUSES: Status[] = ["Up Next", "Reading", "Paused", "Finished"];
+export const BOARD_STATUSES: Status[] = ["Paused", "Up Next", "Reading", "Finished"];
 
 export const STATUS_COLORS: Record<Status, string> = {
   "TBR": "bg-slate-100 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
