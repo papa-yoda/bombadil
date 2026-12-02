@@ -13,6 +13,7 @@ from app.models import (
     BulkBookResult, StatusUpdate,
 )
 from app.reading_log import log_reading_progress
+from app.services import obsidian
 from app.services.list_names import get_or_create_list
 from app.services.calibre_service import calibre_available, get_book_formats, remove_from_calibre, sync_metadata_to_calibre
 from app.services.ebook_storage import StorageBackend, discard_file, ebook_path, storage_backend, stored_ebook
@@ -284,6 +285,8 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
                     _sync_lists(conn, book_id, merged_lists)
 
                 conn.commit()
+                if obsidian.BOOK_METADATA_FIELDS.intersection(updates):
+                    obsidian.queue_after_commit(conn)
                 results.append(BulkBookResult(
                     title=item.title, action="updated", book_id=book_id, enriched=enriched,
                 ))
@@ -382,6 +385,8 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
         _sync_lists(conn, book_id, lists)
 
     conn.commit()
+    if any(field in updates and updates[field] != existing[field] for field in obsidian.BOOK_METADATA_FIELDS):
+        obsidian.queue_after_commit(conn)
     result = _fetch_book(conn, book_id)
     _auto_sync_calibre(conn, result)
     return result
@@ -399,6 +404,7 @@ def delete_book(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
     ebook = stored_ebook(conn, book_id)
     conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
     conn.commit()
+    obsidian.queue_after_commit(conn)
     if ebook:
         discard_file(ebook_path(ebook))
     if book["ebook_storage"] == "calibre" and book.get("calibre_id"):

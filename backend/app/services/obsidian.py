@@ -30,6 +30,7 @@ MISSING = {
     "year_published": "Unknown publication year", "date_started": "Unknown start date",
     "date_finished": "Unknown finish date", "title": "Untitled",
 }
+BOOK_METADATA_FIELDS = frozenset(MISSING) - {"highlight_date"}
 
 
 class ExportSettings(BaseModel):
@@ -54,7 +55,7 @@ def queue_after_commit(conn: sqlite3.Connection) -> None:
         if config.enabled and config.automated:
             WAKE.set()
     except (ValueError, sqlite3.Error):
-        # The highlight is already committed. The periodic worker will retry.
+        # The library change is already committed. The periodic worker will retry.
         logging.getLogger(__name__).exception("Could not queue the Markdown export")
 
 
@@ -289,37 +290,41 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                 Path(row["vault"]) / row["path"]: (row["vault"], row["path"])
                 for row in conn.execute("SELECT vault, path FROM obsidian_notes WHERE vault != ?", (str(root),))
             }
-            for relative in sorted(tracked | notes.keys()):
-                try:
-                    path = safe_path(root, relative)
-                    previous = read_note(path)
-                    managed = notes.get(relative)
-                    if previous is None:
-                        if managed is not None:
-                            replace_note(path, managed, None)
-                    elif relative not in tracked and path not in other_notes and previous != managed:
-                        raise ValueError("An existing note occupies this path.")
-                    elif len(MARKERS.findall(previous)) != 2 or not (section := SECTION.search(previous)):
-                        raise ValueError("The managed section markers are missing or damaged.")
-                    elif managed is not None:
-                        replace_note(path, previous[:section.start()] + managed + previous[section.end():], previous)
-                    else:
-                        remaining = previous[:section.start()] + previous[section.end():]
-                        if remaining.strip():
-                            replace_note(path, remaining, previous)
-                        elif read_note(path) == previous:
-                            path.unlink()
+            # Finish writing destinations before retiring paths that may still hold moved highlights.
+            for paths in (sorted(notes), sorted(tracked - notes.keys())):
+                if errors:
+                    break
+                for relative in paths:
+                    try:
+                        path = safe_path(root, relative)
+                        previous = read_note(path)
+                        managed = notes.get(relative)
+                        if previous is None:
+                            if managed is not None:
+                                replace_note(path, managed, None)
+                        elif relative not in tracked and path not in other_notes and previous != managed:
+                            raise ValueError("An existing note occupies this path.")
+                        elif len(MARKERS.findall(previous)) != 2 or not (section := SECTION.search(previous)):
+                            raise ValueError("The managed section markers are missing or damaged.")
+                        elif managed is not None:
+                            replace_note(path, previous[:section.start()] + managed + previous[section.end():], previous)
                         else:
-                            raise ValueError("The note changed during sync.")
-                    if managed is None:
-                        conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", (str(root), relative))
-                    else:
-                        if path in other_notes:
-                            conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", other_notes[path])
-                        conn.execute("INSERT OR IGNORE INTO obsidian_notes VALUES (?, ?)", (str(root), relative))
-                    conn.commit()
-                except (OSError, ValueError) as exc:
-                    errors.append(f"{relative} — {exc}")
+                            remaining = previous[:section.start()] + previous[section.end():]
+                            if remaining.strip():
+                                replace_note(path, remaining, previous)
+                            elif read_note(path) == previous:
+                                path.unlink()
+                            else:
+                                raise ValueError("The note changed during sync.")
+                        if managed is None:
+                            conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", (str(root), relative))
+                        else:
+                            if path in other_notes:
+                                conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", other_notes[path])
+                            conn.execute("INSERT OR IGNORE INTO obsidian_notes VALUES (?, ?)", (str(root), relative))
+                        conn.commit()
+                    except (OSError, ValueError) as exc:
+                        errors.append(f"{relative} — {exc}")
         except (OSError, ValueError) as exc:
             errors.append(str(exc))
         if not errors:
