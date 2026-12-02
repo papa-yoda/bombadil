@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -17,13 +18,14 @@ from pydantic import BaseModel, Field
 from app.database import get_db
 from app.routers.ebook_storage import stream_ebook
 from app.routers.integrations import require_same_origin
+from app.services import obsidian
 from app.services.ebook_storage import ebook_path, storage_backend, stored_ebook
 from app.services.integrations import integration_operation
 from app.services.koreader import ProgressAutomation, digest, settings
 from app.services.koreader_documents import match_documents
 from app.services.koreader_highlights import delete_highlight, store_highlight
 
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.4.0"
 PLUGIN_DIRECTORY = Path(__file__).resolve().parents[1] / "koreader_plugin"
 PAIRING_SECONDS = 600
 router = APIRouter(prefix="/api/koreader", tags=["KOReader plugin"])
@@ -433,4 +435,40 @@ def upload_highlights(data: HighlightUpload, conn: sqlite3.Connection = Depends(
         if entry.text.strip():
             store_highlight(conn, book_id, entry.model_dump())
     conn.commit()
+    obsidian.queue_after_commit(conn)
     return {"book_id": book_id}
+
+
+@router.get("/notes")
+def list_notes(conn: sqlite3.Connection = Depends(get_db), authorization: str | None = Header(None)):
+    _device(conn, authorization)
+    with obsidian.LOCK:
+        try:
+            notes = obsidian.synced_notes(conn)
+            entries = []
+            if notes:
+                root = obsidian.reader_vault(conn)
+                for relative, tracked in sorted(notes.items()):
+                    body = obsidian.note_bytes(root, tracked)
+                    entries.append({"id": obsidian.key(relative), "path": relative,
+                                    "size_bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, str(exc)) from exc
+    return Response(json.dumps({"enabled": notes is not None, "notes": entries}),
+                    media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/notes/{note_id}")
+def download_note(note_id: str, conn: sqlite3.Connection = Depends(get_db),
+                  authorization: str | None = Header(None)):
+    _device(conn, authorization)
+    with obsidian.LOCK:
+        try:
+            notes = obsidian.synced_notes(conn) or {}
+            tracked = next((path for relative, path in notes.items() if obsidian.key(relative) == note_id), None)
+            if tracked is None:
+                raise HTTPException(404, "Exported note not found.")
+            body = obsidian.note_bytes(obsidian.reader_vault(conn), tracked)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, str(exc)) from exc
+    return Response(body, media_type="text/markdown", headers={"Cache-Control": "no-store"})

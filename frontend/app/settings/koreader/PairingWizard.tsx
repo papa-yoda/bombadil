@@ -10,15 +10,13 @@ import {
   type KOReaderDevice, type KOReaderPairingRequest,
 } from "@/lib/api";
 
-export type ReaderPermission = "ebook_delivery" | "highlight_uploads";
-type Permissions = Pick<KOReaderDevice, ReaderPermission>;
+type Permissions = Pick<KOReaderDevice, "ebook_delivery" | "highlight_uploads">;
 
 const pluginPath = "/api/koreader";
 const subscribe = () => () => {};
 const getPluginAddress = () => window.location.origin + pluginPath;
 
-export default function PairingWizard({ feature, onClose, onVerified, onApply }: {
-  feature: ReaderPermission | null;
+export default function PairingWizard({ onClose, onVerified, onApply }: {
   onClose: () => void;
   onVerified: (id: number) => Promise<KOReaderDevice>;
   onApply: (id: number, permissions: Permissions) => void;
@@ -28,7 +26,7 @@ export default function PairingWizard({ feature, onClose, onVerified, onApply }:
   const [requests, setRequests] = useState<KOReaderPairingRequest[] | null>(null);
   const [serverOverride, setServerOverride] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Permissions>({
-    ebook_delivery: feature === "ebook_delivery", highlight_uploads: feature === "highlight_uploads",
+    ebook_delivery: false, highlight_uploads: false,
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");

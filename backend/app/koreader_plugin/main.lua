@@ -27,11 +27,11 @@ local SYNC_TRIGGERS = {
 }
 local worker_running = false
 
-local function request(server, token, path, method, data, sink)
+local function request(server, token, path, method, data, sink, accept)
     local secure = server:sub(1, 8) == "https://"
     local transport = require(secure and "ssl.https" or "socket.http")
     local chunks = {}
-    local headers = { Accept = sink and "application/epub+zip" or "application/json" }
+    local headers = { Accept = accept or (sink and "application/epub+zip" or "application/json") }
     local body = data and json.encode(data)
     if token then headers.Authorization = "Bearer " .. token end
     if body then
@@ -108,6 +108,123 @@ local function save_delivery(config, delivery)
     os.remove(temp)
 end
 
+local function create_notes_root(folder)
+    local mode = lfs.attributes(folder, "mode")
+    if mode then return mode == "directory" end
+    local parent = folder:match("^(.*)/[^/]+$")
+    return parent and create_notes_root(parent ~= "" and parent or "/")
+        and (lfs.mkdir(folder) or lfs.attributes(folder, "mode") == "directory")
+end
+
+local function note_path(folder, relative, create)
+    local path = folder
+    if create and not create_notes_root(folder) then return nil end
+    if type(relative) ~= "string" or not relative:match("%.md$")
+            or relative:match("^/") or relative:find("//", 1, true) then return nil end
+    for part, slash in relative:gmatch("([^/]+)(/?)") do
+        if part == "." or part == ".." or part:find('[%c\\:*?"<>|]') then return nil end
+        path = path .. "/" .. part
+        local mode = lfs.symlinkattributes(path, "mode")
+        if slash == "/" then
+            if not mode and create then
+                lfs.mkdir(path)
+                mode = lfs.symlinkattributes(path, "mode")
+            end
+            if mode and mode ~= "directory" then return nil end
+        elseif mode and mode ~= "file" then
+            return nil
+        end
+    end
+    return path
+end
+
+local function save_note(config, path, entry, previous)
+    local temporary
+    for attempt = 1, 8 do
+        local candidate = path .. ".readingtracker-" .. os.time() .. "-" .. attempt
+        if lfs.mkdir(candidate) then
+            temporary = candidate
+            break
+        end
+    end
+    if not temporary then return false end
+    local part = temporary .. "/note"
+    local file = io.open(part, "wb")
+    local saved = false
+    if file then
+        local write_ok = true
+        local code = request(config.server, config.token, "/notes/" .. entry.id, "GET", nil, function(chunk)
+            if chunk and not file:write(chunk) then
+                write_ok = false
+                return nil, "Could not write note"
+            end
+            return 1
+        end, "text/markdown")
+        local closed = file:close()
+        local mode = lfs.symlinkattributes(path, "mode")
+        local safe = not mode or (mode == "file" and previous and matches_file(path, previous))
+        saved = code == 200 and write_ok and closed and safe
+            and matches_file(part, entry) and os.rename(part, path)
+    end
+    os.remove(part)
+    lfs.rmdir(temporary)
+    return saved
+end
+
+local function sync_notes(config, result)
+    local code, manifest = request(config.server, config.token, "/notes")
+    if code ~= 200 or type(manifest) ~= "table" or type(manifest.notes) ~= "table" then
+        return "Could not load exported notes. Check Markdown export sync in Bombadil."
+    end
+    if manifest.enabled ~= true then return end
+    if not config.notes_folder then return "Choose a Notes folder on this reader." end
+
+    local previous = ((config.notes_copies or {})[config.server] or {})[config.notes_folder] or {}
+    local copies, desired = {}, {}
+    for relative, entry in pairs(previous) do copies[relative] = entry end
+    for _, entry in ipairs(manifest.notes) do
+        if type(entry) ~= "table" or not note_path(config.notes_folder, entry.path, false)
+                or type(entry.id) ~= "string" or not entry.id:match("^[0-9a-f]+$") or #entry.id ~= 64
+                or type(entry.sha256) ~= "string" or not entry.sha256:match("^[0-9a-f]+$") or #entry.sha256 ~= 64
+                or type(entry.size_bytes) ~= "number" or entry.size_bytes < 0 or desired[entry.path] then
+            return "The note manifest contains an invalid or obstructed path."
+        end
+        desired[entry.path] = true
+    end
+
+    local error_message
+    result.notes_copies, result.notes_downloaded = copies, 0
+    for _, entry in ipairs(manifest.notes) do
+        local relative = entry.path
+        local path = note_path(config.notes_folder, relative, true)
+        local prior = copies[relative]
+        local mode = path and lfs.symlinkattributes(path, "mode")
+        if mode == "file" and matches_file(path, entry) then
+            copies[relative] = entry
+        elseif path and (not mode or (mode == "file" and prior and matches_file(path, prior)))
+                and save_note(config, path, entry, prior) then
+            copies[relative] = entry
+            result.notes_downloaded = result.notes_downloaded + 1
+        else
+            error_message = error_message or ("Could not update note: " .. relative)
+        end
+    end
+    if error_message then return error_message end
+
+    for relative, entry in pairs(previous) do
+        if not desired[relative] then
+            local path = note_path(config.notes_folder, relative, false)
+            local mode = path and lfs.symlinkattributes(path, "mode")
+            if path and (not mode or (mode == "file" and matches_file(path, entry) and os.remove(path))) then
+                copies[relative] = nil
+            else
+                error_message = error_message or ("Kept an edited or obstructed note: " .. relative)
+            end
+        end
+    end
+    return error_message
+end
+
 local function annotation_key(entry)
     local function position_key(pos)
         if type(pos) == "table" then return { "point", pos.x, pos.y } end
@@ -122,7 +239,7 @@ local function previous_annotations(encoded)
     return ok and type(annotations) == "table" and annotations or {}
 end
 
-local function sync(config, pending, downloads, uploads)
+local function sync(config, pending, downloads, uploads, notes)
     local code, state = request(config.server, config.token, "/sync")
     if code == 401 then return { revoked = true, error = "Reader disconnected. Pair again." } end
     if code ~= 200 or type(state) ~= "table" then
@@ -181,6 +298,10 @@ local function sync(config, pending, downloads, uploads)
             end
         end
     end
+    if notes then
+        local note_error = sync_notes(config, result)
+        result.error = result.error or note_error
+    end
     return result
 end
 
@@ -194,16 +315,18 @@ local function save_config(config)
 end
 
 local function trigger_enabled(config, trigger, transfer)
+    if transfer == "notes" and not config.sync_notes then return false end
     local triggers = config.sync_triggers or {}
     local value = (triggers[transfer] or {})[trigger.key]
     if value ~= nil then return value end
     local legacy = triggers[trigger.key]
-    if legacy ~= nil then return legacy end
+    if transfer ~= "notes" and legacy ~= nil then return legacy end
     return trigger.default
 end
 
 local function any_trigger_enabled(config, trigger)
     return trigger_enabled(config, trigger, "downloads") or trigger_enabled(config, trigger, "uploads")
+        or trigger_enabled(config, trigger, "notes")
 end
 
 local function count_entries(entries)
@@ -217,6 +340,7 @@ local function record_sync(config, label, result)
     local entry = {
         time = os.time(), trigger = label, error = result.error,
         downloads = count_entries(result.documents), uploads = #(result.sent or {}),
+        notes = result.notes_downloaded or 0,
     }
     config.sync_history = history
     table.insert(history, 1, entry)
@@ -292,7 +416,8 @@ function Plugin:runTrigger(key)
     local trigger = self.sync_triggers[key]
     local downloads = trigger_enabled(config, trigger, "downloads")
     local uploads = trigger_enabled(config, trigger, "uploads")
-    if downloads or uploads then self:syncNow(false, trigger.text, downloads, uploads) end
+    local notes = trigger_enabled(config, trigger, "notes")
+    if downloads or uploads or notes then self:syncNow(false, trigger.text, downloads, uploads, notes) end
 end
 
 function Plugin:scheduleTrigger(key, delay)
@@ -384,7 +509,7 @@ function Plugin:captureHighlights()
     save_config(config)
 end
 
-function Plugin:syncNow(manual, label, downloads, uploads)
+function Plugin:syncNow(manual, label, downloads, uploads, notes)
     if manual then label, downloads, uploads = "Manual sync", true, true end
     if worker_running then
         if manual then notify("Reading Tracker sync is already in progress.") end
@@ -395,6 +520,7 @@ function Plugin:syncNow(manual, label, downloads, uploads)
         if manual then notify("Pair this reader first.") end
         return
     end
+    notes = config.sync_notes and (manual or notes)
     if uploads then self:captureHighlights() end
     if not NetworkMgr:isConnected() then
         record_sync(read_config(), label, { error = "Wi-Fi is disconnected." })
@@ -424,7 +550,7 @@ function Plugin:syncNow(manual, label, downloads, uploads)
         end
         save_config(config)
     end
-    background(function() return sync(config, pending, downloads, uploads) end, function(result)
+    background(function() return sync(config, pending, downloads, uploads, notes) end, function(result)
         local current = read_config()
         if current.token ~= config.token then return end
         if result.revoked then
@@ -448,6 +574,11 @@ function Plugin:syncNow(manual, label, downloads, uploads)
                     end
                 end
             end
+        end
+        if result.notes_copies then
+            current.notes_copies = current.notes_copies or {}
+            current.notes_copies[config.server] = current.notes_copies[config.server] or {}
+            current.notes_copies[config.server][config.notes_folder] = result.notes_copies
         end
         record_sync(current, label, result)
         if manual and not result.revoked then notify(result.error or "Reading Tracker sync finished.") end
@@ -628,7 +759,8 @@ function Plugin:statusMenu()
             text = sync_time(attempt.time) .. " · " .. attempt.trigger .. (attempt.error and " (failed)" or ""),
             keep_menu_open = true,
             callback = function()
-                local details = string.format("Ebooks received: %d\nHighlight sets synced: %d", attempt.downloads, attempt.uploads)
+                local details = string.format("Ebooks received: %d\nHighlight sets synced: %d\nNotes received: %d",
+                    attempt.downloads, attempt.uploads, attempt.notes or 0)
                 if attempt.error then details = details .. "\n" .. attempt.error end
                 UIManager:show(InfoMessage:new{ text = details })
             end,
@@ -648,7 +780,31 @@ function Plugin:addToMainMenu(menu_items)
             { text = "Sync triggers", sub_item_table = {
                 { text = "Ebook downloads", sub_item_table = self:triggerMenu("downloads") },
                 { text = "Highlight uploads", sub_item_table = self:triggerMenu("uploads") },
+                { text = "Notes", enabled_func = function() return read_config().sync_notes == true end,
+                    sub_item_table = self:triggerMenu("notes") },
             } },
+            { text = "Sync Notes", keep_menu_open = true,
+                checked_func = function() return read_config().sync_notes == true end,
+                callback = function()
+                    local config = read_config()
+                    config.sync_notes = not config.sync_notes
+                    config.notes_folder = config.notes_folder or (default_folder() .. "/Notes")
+                    save_config(config)
+                    self:scheduleTrigger("periodic")
+                    if config.sync_notes then self:scheduleTrigger("startup", 1) end
+                end },
+            { text = "Notes folder", callback = function()
+                local config = read_config()
+                prompt("Notes folder", "/path/to/folder", config.notes_folder or (default_folder() .. "/Notes"), function(folder)
+                    if not folder:match("^/.+") or folder:find("[%c]") then
+                        notify("Enter a full folder path on this reader.")
+                        return
+                    end
+                    local current = read_config()
+                    current.notes_folder = folder:gsub("/+$", "")
+                    save_config(current)
+                end)
+            end },
             { text = "Set download folder", callback = function()
                 prompt("Download folder", "/path/to/folder", read_config().folder or default_folder(), function(folder)
                     if not folder:match("^/.+") then

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import AiProviders, { type AiProviderEditor } from "@/components/AiProviders";
-import { Button } from "@/components/ui/button";
+import AiProviders from "@/components/AiProviders";
 import { Label } from "@/components/ui/label";
 import { getAiLookupSettings, removeAiProvider, saveAiLookupSettings, saveAiProvider, type ProviderDraft } from "@/lib/api";
 import type { AiCapabilities, AiLookupSettings, AiProvider } from "@/lib/types";
@@ -34,7 +33,6 @@ export default function AiSettings() {
   const [providerBusy, setProviderBusy] = useState(false);
   const [error, setError] = useState("");
   const nextId = useRef(-1);
-  const providerEditor = useRef<AiProviderEditor>(null);
 
   useEffect(() => {
     getAiLookupSettings().then((result) => {
@@ -131,52 +129,55 @@ export default function AiSettings() {
     });
   }
 
+  const providerEditor = (
+    <AiProviders
+      disabled={disabled}
+      enabled={settings.enabled}
+      onBusyChange={setProviderBusy}
+      providers={providers}
+      savedProviders={settings.providers}
+      updates={updates}
+      activeId={settings.active_provider_id}
+      ollamaUrl={settings.default_ollama_url}
+      onDefault={(id) => change({ active_provider_id: id })}
+      onApply={stage}
+      onRemove={remove}
+    />
+  );
+
   return (
     <FeatureCard
       id="ai-features-heading"
       title="AI features"
       description="Book lookup and similar-book recommendations."
       info="Turning AI Integration off hides AI lookup and recommendations. Keep at least one provider to enable these features."
-      showContentWhenDisabled
-      actions={needsSetup && <Button type="button" variant="outline" aria-label="Set up AI features" disabled={disabled}
-        onClick={() => providerEditor.current?.startSetup()}>Set up</Button>}
+      actions={needsSetup && providerEditor}
       toggle={needsSetup ? undefined : { checked: settings.enabled, disabled, onChange: (enabled) => change({ enabled }) }}
     >
-      <AiProviders
-        editorRef={providerEditor}
-        disabled={disabled}
-        requireProvider={settings.enabled}
-        onBusyChange={setProviderBusy}
-        providers={providers}
-        savedProviders={settings.providers}
-        updates={updates}
-        activeId={settings.active_provider_id}
-        ollamaUrl={settings.default_ollama_url}
-        onDefault={(id) => change({ active_provider_id: id })}
-        onApply={stage}
-        onRemove={remove}
-      />
-      {settings.enabled && prompts.map(({ field, defaultField, title, description, providerField }) => {
-        const id = `ai-${field}`;
-        return (
-          <FeatureCard nested key={field} id={`${id}-heading`} title={title} description={description}
-            actions={
-              <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:max-w-full">
-                <Label htmlFor={`${id}-provider`} className="sr-only">Provider for {title.toLowerCase()}</Label>
-                <select id={`${id}-provider`} className="h-9 min-w-0 flex-1 truncate rounded-md border bg-background px-2 text-sm sm:w-44"
-                  disabled={disabled} value={settings[providerField] ?? ""}
-                  onChange={(event) => change({ [providerField]: event.target.value ? Number(event.target.value) : null })}>
-                  <option value="">Use default provider</option>
-                  {providers.map((provider) => (
-                    <option key={provider.id} value={provider.id}>{provider.name} · {provider.model}</option>
-                  ))}
-                </select>
-                <PromptEditor id={id} title={title} value={settings[field]} defaultPrompt={settings[defaultField]}
-                  disabled={disabled} onApply={(value) => change({ [field]: value })} />
-              </div>
-            } />
-        );
-      })}
+      {settings.enabled && <>
+        {providerEditor}
+        {prompts.map(({ field, defaultField, title, description, providerField }) => {
+          const id = `ai-${field}`;
+          return (
+            <FeatureCard nested key={field} id={`${id}-heading`} title={title} description={description}
+              actions={
+                <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:max-w-full">
+                  <Label htmlFor={`${id}-provider`} className="sr-only">Provider for {title.toLowerCase()}</Label>
+                  <select id={`${id}-provider`} className="h-9 min-w-0 flex-1 truncate rounded-md border bg-background px-2 text-sm sm:w-44"
+                    disabled={disabled} value={settings[providerField] ?? ""}
+                    onChange={(event) => change({ [providerField]: event.target.value ? Number(event.target.value) : null })}>
+                    <option value="">Use default provider</option>
+                    {providers.map((provider) => (
+                      <option key={provider.id} value={provider.id}>{provider.name} · {provider.model}</option>
+                    ))}
+                  </select>
+                  <PromptEditor id={id} title={title} value={settings[field]} defaultPrompt={settings[defaultField]}
+                    disabled={disabled} onApply={(value) => change({ [field]: value })} />
+                </div>
+              } />
+          );
+        })}
+      </>}
     </FeatureCard>
   );
 }

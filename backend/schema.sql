@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS highlights (
     location TEXT,
     source_url TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    highlighted_at TEXT,
     UNIQUE (book_id, source_key)
 );
 
@@ -203,3 +204,16 @@ CREATE TABLE IF NOT EXISTS koreader_deliveries (
 );
 
 CREATE INDEX IF NOT EXISTS idx_koreader_deliveries_ebook ON koreader_deliveries(ebook_id);
+
+CREATE TABLE IF NOT EXISTS obsidian_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    config TEXT NOT NULL,
+    synced_at TEXT,
+    errors TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS obsidian_notes (
+    vault TEXT NOT NULL,
+    path TEXT NOT NULL,
+    PRIMARY KEY (vault, path)
+);

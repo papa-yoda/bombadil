@@ -6,7 +6,7 @@ import { disconnectKOReader, getKOReaderSettings, saveKOReaderSettings, type KOR
 import FeatureCard from "../_components/FeatureCard";
 import { useSettingsSave } from "../_components/SettingsSave";
 import SettingsAccordion from "../_components/SettingsAccordion";
-import PairingWizard, { type ReaderPermission } from "./PairingWizard";
+import PairingWizard from "./PairingWizard";
 import ProgressAutomation from "./ProgressAutomation";
 import ProgressSyncSetup from "./ProgressSyncSetup";
 
@@ -31,7 +31,7 @@ function readerPreferences(settings: KOReaderSettings) {
 export default function KOReaderSetup() {
   const [settings, setSettings] = useState<KOReaderSettings | null>(null);
   const [saved, setSaved] = useState<KOReaderSettings | null>(null);
-  const [wizard, setWizard] = useState<{ feature: ReaderPermission | null } | null>(null);
+  const [pairing, setPairing] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ export default function KOReaderSetup() {
 
   const pending = settings && readerPreferences(settings);
   const dirty = pending !== null && saved !== null && JSON.stringify(pending) !== JSON.stringify(readerPreferences(saved));
-  useSettingsSave("40-koreader", dirty, busy || wizard !== null, async () => {
+  useSettingsSave("40-koreader", dirty, busy || pairing, async () => {
     if (!pending) return;
     const { activity_window_minutes, completion_review_percent } = pending.automation;
     if (!Number.isInteger(activity_window_minutes) || activity_window_minutes < 0 || activity_window_minutes > 1440
@@ -128,18 +128,12 @@ export default function KOReaderSetup() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" disabled={busy}
-              onClick={() => setWizard({ feature: null })}>Pair reader</Button>
+              onClick={() => setPairing(true)}>Pair reader</Button>
           </div>
         }
       >
-        {settings.devices.length === 0 ? (
-          permissions.slice(0, 2).map(({ key, label }) => (
-            <FeatureCard key={key} id={`reader-${key}`} nested title={label}
-              actions={<Button type="button" size="sm" variant="outline" aria-label={`Set up ${label.toLowerCase()}`}
-                onClick={() => setWizard({ feature: key as ReaderPermission })}>Set up</Button>} />
-          ))
-        ) : (
-          <SettingsAccordion title="Manage readers" defaultOpen>
+        {settings.devices.length > 0 && (
+          <SettingsAccordion id="manage-readers" title="Manage readers" defaultOpen>
             <div className="overflow-x-auto">
               <table className="w-full min-w-56 table-fixed text-sm">
                 <caption className="sr-only">KOReader features by device</caption>
@@ -186,8 +180,8 @@ export default function KOReaderSetup() {
           </SettingsAccordion>
         )}
       </FeatureCard>
-      {wizard && <PairingWizard feature={wizard.feature}
-        onClose={() => setWizard(null)}
+      {pairing && <PairingWizard
+        onClose={() => setPairing(false)}
         onVerified={async (id) => {
           const device = (await refreshReaders()).find((reader) => reader.id === id);
           if (!device) throw new Error("Could not find the paired reader. Check the connection again.");
@@ -195,7 +189,7 @@ export default function KOReaderSetup() {
         }}
         onApply={(id, changes) => {
           changeDevice(id, changes);
-          setWizard(null);
+          setPairing(false);
         }}
       />}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

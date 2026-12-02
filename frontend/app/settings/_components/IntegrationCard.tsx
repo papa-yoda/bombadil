@@ -1,8 +1,8 @@
 "use client";
 
-import { Database, Folder } from "lucide-react";
+import { Database } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Input } from "@/components/ui/input";
+import ServerFolderBrowser from "./ServerFolderBrowser";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -138,76 +138,18 @@ export default function IntegrationCard({
                 </p>}
               </div>
             ) : (
-              <div className="space-y-3">
-                <form className="space-y-1" onSubmit={(event) => {
-                  event.preventDefault();
-                  const next = path.trim().replace(/\/+$/, "") || "/";
-                  if (path.trim()) browse(next, next.endsWith("/metadata.db"));
-                }}>
-                  <label htmlFor="calibre-database-path" className="text-sm font-medium">Server path</label>
-                  <div className="flex gap-2">
-                    <Input id="calibre-database-path" className="min-w-0" placeholder="/path/to/metadata.db"
-                      value={path} onChange={(event) => setPath(event.target.value)} disabled={busy} />
-                    <Button type="submit" variant="outline" disabled={busy || !path.trim()}>Go</Button>
-                  </div>
-                </form>
-                <div className="space-y-2 rounded-md border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      {location?.directory && <Button type="button" size="sm" variant="ghost" disabled={busy}
-                        onClick={() => browse(location.parent ?? undefined)}>Up</Button>}
-                      <p className="min-w-0 break-all text-sm font-medium">{location?.directory ?? "Locations"}</p>
-                    </div>
-                    {location?.directory && <Button type="button" size="sm" variant="outline" disabled={busy}
-                      onClick={() => {
-                        const directory = location.directory;
-                        if (directory) void run(async () => { setResults(await findLibraries(directory)); });
-                      }}>Find libraries</Button>}
-                  </div>
-                  {location?.database && <Button type="button" variant="secondary" disabled={busy}
-                    onClick={() => select(location.directory)}><Database aria-hidden="true" /> metadata.db</Button>}
-                  {!!location?.directories.length && (
-                    <ul className="max-h-40 divide-y overflow-y-auto">
-                      {location.directories.map((directory) => (
-                        <li key={directory}>
-                          <button type="button" disabled={busy}
-                            className="flex min-h-10 w-full items-center gap-2 break-all rounded-sm px-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                            onClick={() => browse(directory)}>
-                            <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                            {location.directory ? directory.split("/").at(-1) : directory}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {!busy && !location?.directories.length && !location?.database && (
-                    <p className="text-sm text-muted-foreground">{location?.directory
-                      ? "No folders or metadata.db here."
-                      : "No configured locations are available. Enter a server path to continue."}</p>
-                  )}
-                  {!location?.directory && settings.deployment_folder && (
-                    <Button type="button" size="sm" variant="outline" disabled={busy}
-                      onClick={() => select(null)}>Use deployment database</Button>
-                  )}
-                </div>
-                {results && (
-                  <div className="space-y-2 rounded-md border p-3">
-                    <p className="text-sm font-medium">Search results</p>
-                    <ul className="max-h-36 divide-y overflow-y-auto">
-                      {results.matches.map((database) => (
-                        <li key={database}>
-                          <button type="button" disabled={busy}
-                            className="min-h-10 w-full break-all rounded-sm px-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                            onClick={() => browse(database, true)}>{database}</button>
-                        </li>
-                      ))}
-                    </ul>
-                    {!results.matches.length && <p className="text-sm text-muted-foreground">No libraries found.</p>}
-                    {results.limited && <p className="text-sm text-muted-foreground">Search a smaller folder to narrow the results.</p>}
-                  </div>
-                )}
-                {busy && <p role="status" className="text-sm text-muted-foreground">Working…</p>}
-              </div>
+              <ServerFolderBrowser id="calibre-database-path" placeholder="/path/to/metadata.db"
+                location={location} path={path} setPath={setPath} busy={busy} onBrowse={browse}
+                onGo={next => browse(next, next.endsWith("/metadata.db"))}
+                action={location?.directory && <Button type="button" size="sm" variant="outline" disabled={busy}
+                  onClick={() => { const dir = location.directory; if (dir) void run(async () => setResults(await findLibraries(dir))); }}>
+                  Find libraries</Button>}
+                entry={location?.database && <Button type="button" variant="secondary" disabled={busy}
+                  onClick={() => select(location.directory)}><Database aria-hidden="true" /> metadata.db</Button>}
+                defaultAction={!location?.directory && settings.deployment_folder && <Button type="button" size="sm"
+                  variant="outline" disabled={busy} onClick={() => select(null)}>Use deployment database</Button>}
+                empty="No folders or metadata.db here." results={results} noMatches="No libraries found."
+                onMatch={database => browse(database, true)} />
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <div className="flex flex-wrap justify-end gap-2">

@@ -34,6 +34,21 @@ Progress sync uses KOReader's built-in sync feature. Follow the credentials and 
 
 If pairing fails, first check the address and port from the reader's network. A timeout can indicate a loopback bind, firewall, or unreachable host. For an HTTPS connection that fails at the certificate check, inspect the certificate hostname, expiry, chain, and the reader's trust store. With a private CA, use the device's certificate installation procedure if available, or use the trusted LAN HTTP setup above.
 
+## Markdown files and reader notes
+
+Bombadil exports quotes and highlights to a writable folder on its server. In Docker, the template uses the backend container’s filesystem. To make an existing host folder available, use a writable bind mount. The bundled Compose override provides one option.
+
+```sh
+BOMBADIL_OBSIDIAN_VAULT_HOST=/path/to/your/vault \
+  docker compose -f compose.yml -f compose.obsidian.yml up -d --build
+```
+
+In **Settings → Highlight Export → Markdown files**, turn on export and enter an absolute **Markdown File Name**, such as `/obsidian-vault/Notes/{author}/{title}.md` with the Compose override. The path must be within the configured server locations or the optional `BOMBADIL_OBSIDIAN_VAULT`. **Save** checks the path and enables export. Bombadil creates missing folders during sync.
+
+Use `/Data/Notes/{author}.md` to combine an author’s highlights. Include `{title}` to keep different books separate even when their titles match. Edit the template or **Headings within each note** in Settings and select **Save settings**. **Automated** is on by default and updates notes after highlight changes. Turn it off and save to write files only with **Sync now**. Keep personal text outside Bombadil’s marked section. Older imported annotations may appear under **Unknown highlight date** until their reader uploads them again.
+
+Update the paired KOReader companion plugin and enable **Tools → Reading Tracker → Sync Notes** on each reader that should receive copies. Set **Notes folder** independently of the EPUB folder. KOReader receives the complete exported notes, including your personal text, and keeps the export’s relative folder structure. The vault is the source for these copies. Edits on a reader stay on the reader and are reported if a subsequent download conflicts with them.
+
 ## AI providers
 
 Open **Settings → AI Integration** to configure a provider and enable the features you want. Use a provider URL reachable from the backend. If Ollama runs on the Docker host, the default URL is listed in [Self-hosting](self-hosting.md#network-and-settings). Ollama must listen on an address the container can reach. Cloud providers need their own credentials and receive the data sent in requests.

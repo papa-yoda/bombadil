@@ -51,6 +51,8 @@ def init_db() -> None:
             conn.rollback()
             raise
 
+    if "highlighted_at" not in {row["name"] for row in conn.execute("PRAGMA table_info(highlights)")}:
+        conn.execute("ALTER TABLE highlights ADD COLUMN highlighted_at TEXT")
     initialize_list_names(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_books_calibre_id ON books(calibre_id)")
     document_columns = {row[1] for row in conn.execute("PRAGMA table_info(kosync_documents)")}

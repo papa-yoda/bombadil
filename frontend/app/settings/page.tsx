@@ -4,12 +4,14 @@ import AiSettings from "./ai/AiSettings";
 import AppearanceSettings from "./appearance/AppearanceSettings";
 import KOReaderSetup from "./koreader/KOReaderSetup";
 import EbookStorage from "./library/EbookStorage";
+import ObsidianSettings from "./obsidian/ObsidianSettings";
 import { settingsSections } from "./sections";
 
 const content = {
   ai: { description: "Manage providers and prompts.", component: <AiSettings /> },
   library: { description: "Manage ebook files and optional Calibre access.", component: <EbookStorage /> },
   koreader: { description: "Set up progress sync, ebook delivery, and highlights.", component: <KOReaderSetup /> },
+  "highlight-export": { description: "Export highlights and quotes as Markdown notes.", component: <ObsidianSettings /> },
   appearance: { description: "Choose a theme for this device.", component: <AppearanceSettings /> },
 };
 
@@ -17,7 +19,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-4 pt-4 sm:px-6">
       <h1 className="mb-3 shrink-0 font-[family-name:var(--font-serif)] text-3xl font-semibold">Settings</h1>
-      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[10rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-8">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[12rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-8">
         <SettingsNavigation />
         <SettingsSave>
           {settingsSections.map(({ id, label }) => (

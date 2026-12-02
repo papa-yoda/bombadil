@@ -1,0 +1,10 @@
+services:
+  backend:
+    environment:
+      BOMBADIL_OBSIDIAN_VAULT: /obsidian-vault
+    volumes:
+      - type: bind
+        source: ${BOMBADIL_OBSIDIAN_VAULT_HOST:?Set BOMBADIL_OBSIDIAN_VAULT_HOST to your vault path}
+        target: /obsidian-vault
+        bind:
+          create_host_path: false

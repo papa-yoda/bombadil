@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+from threading import Event
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import init_db
-from app.routers import ai_lookup, books, calibre, covers, ebook_storage, highlights, integrations, koreader, kosync, lists, search, stats
+from app.routers import ai_lookup, books, calibre, covers, ebook_storage, highlights, integrations, koreader, kosync, lists, obsidian, search, stats
 
+from app.services.obsidian import WAKE
 from app.services.ebook_storage import initialize_storage
 
 
@@ -15,7 +18,14 @@ from app.services.ebook_storage import initialize_storage
 async def lifespan(app: FastAPI):
     init_db()
     initialize_storage()
-    yield
+    stop = Event()
+    notes_task = asyncio.create_task(obsidian.periodic_sync(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        WAKE.set()
+        await notes_task
 
 app = FastAPI(title="Reading Tracker API", lifespan=lifespan)
 
@@ -37,6 +47,7 @@ app.include_router(koreader.router)
 app.include_router(koreader.admin)
 app.include_router(integrations.router)
 app.include_router(highlights.router)
+app.include_router(obsidian.router)
 app.include_router(search.router)
 app.include_router(lists.router)
 app.include_router(stats.router)
