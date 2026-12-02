@@ -2,6 +2,7 @@
 
 import hashlib
 import sqlite3
+from datetime import datetime
 
 
 def _text(value) -> str | None:
@@ -22,13 +23,19 @@ def delete_highlight(conn: sqlite3.Connection, book_id: int, entry: dict) -> Non
 
 
 def store_highlight(conn: sqlite3.Connection, book_id: int, entry: dict) -> None:
+    try:
+        annotation_time = datetime.fromisoformat(entry.get("datetime") or "").isoformat()
+    except ValueError:
+        annotation_time = None
     page = entry.get("pageno")
     location = " · ".join(part for part in (_text(entry.get("chapter")), f"Page {page}" if isinstance(page, int) else None) if part)
     conn.execute(
-        """INSERT INTO highlights (book_id, source, source_key, quote, note, location)
-           VALUES (?, 'koreader', ?, ?, ?, ?)
+        """INSERT INTO highlights (book_id, source, source_key, quote, note, location, highlighted_at)
+           VALUES (?, 'koreader', ?, ?, ?, ?, ?)
            ON CONFLICT(book_id, source_key) DO UPDATE SET
-             quote = excluded.quote, note = excluded.note, location = excluded.location
-           WHERE quote IS NOT excluded.quote OR note IS NOT excluded.note OR location IS NOT excluded.location""",
-        (book_id, highlight_key(entry), _text(entry.get("text")), _text(entry.get("note")), location or None),
+             quote = excluded.quote, note = excluded.note, location = excluded.location,
+             highlighted_at = COALESCE(excluded.highlighted_at, highlights.highlighted_at)
+           WHERE quote IS NOT excluded.quote OR note IS NOT excluded.note OR location IS NOT excluded.location
+              OR (highlighted_at IS NULL AND excluded.highlighted_at IS NOT NULL)""",
+        (book_id, highlight_key(entry), _text(entry.get("text")), _text(entry.get("note")), location or None, annotation_time),
     )

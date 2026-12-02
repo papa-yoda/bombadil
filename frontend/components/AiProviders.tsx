@@ -1,6 +1,6 @@
 "use client";
 
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useRef, useState } from "react";
 import { Star, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSettingsSave } from "@/app/settings/_components/SettingsSave";
@@ -44,15 +44,12 @@ function thinkingLabel(level: string) {
   return thinkingLabels[level] ?? level[0].toUpperCase() + level.slice(1);
 }
 
-export type AiProviderEditor = { startSetup: () => void };
-
 export default function AiProviders({
-  editorRef, providers, savedProviders, updates, activeId, ollamaUrl, onDefault, onApply, onRemove, disabled, requireProvider, onBusyChange,
+  providers, savedProviders, updates, activeId, ollamaUrl, onDefault, onApply, onRemove, disabled, enabled, onBusyChange,
 }: {
-  editorRef: Ref<AiProviderEditor>;
   providers: AiProvider[];
   activeId: number | null;
-  requireProvider: boolean;
+  enabled: boolean;
   ollamaUrl: string;
   savedProviders: AiProvider[];
   updates: Record<number, { draft: ProviderDraft }>;
@@ -114,10 +111,6 @@ export default function AiProviders({
     setConfirmRemove(null);
   }
 
-  useImperativeHandle(editorRef, () => ({
-    startSetup: () => edit(providers.find((provider) => provider.id === activeId), true),
-  }));
-
   async function run(work: () => Promise<string>) {
     if (busy || disabled) return;
     setBusy(true);
@@ -161,57 +154,64 @@ export default function AiProviders({
     && (modelChanged || saved?.search_mode !== "provider");
 
   return (
-    <SettingsAccordion title="Model providers">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 text-sm text-muted-foreground">
-          <span>Star a provider to make it the default.</span>
-          <InfoTip label="model providers">The default is used by prompts without an override. Turn off AI features to remove the last provider.</InfoTip>
-        </div>
-        <Button type="button" variant="outline" onClick={() => edit()} disabled={busy || disabled}>Add provider</Button>
-      </div>
-      {providers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Add a provider to use AI features.</p>
-      ) : (
-        <ul className="divide-y rounded-md border">
-          {providers.map((provider) => {
-            const isDefault = provider.id === activeId;
-            const lastRequired = requireProvider && providers.length === 1;
-            return (
-              <li key={provider.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 py-2">
-                <Button type="button" size="icon" variant="ghost" disabled={busy || disabled}
-                  aria-label={`Set ${provider.name} as default provider`} aria-pressed={isDefault}
-                  title={isDefault ? "Default provider" : "Set as default provider"} onClick={() => onDefault(provider.id)}>
-                  <Star aria-hidden="true" className={isDefault ? "fill-current text-amber-500" : "text-muted-foreground"} />
-                </Button>
-                <div className="min-w-0 space-y-1">
-                  <p className="break-words text-sm font-medium">{provider.name}</p>
-                  <p className="break-words text-sm text-muted-foreground">
-                    {provider.model} · Web search {provider.search_mode === "provider" ? "on" : "off"}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => edit(provider)} disabled={busy || disabled}>Edit</Button>
-                  <span title={lastRequired ? "Keep at least one provider while AI features are enabled." : undefined}>
-                    <Button type="button" size="icon" variant="ghost" disabled={busy || disabled || lastRequired}
-                      aria-label={`Remove ${provider.name}`} title={lastRequired ? undefined : `Remove ${provider.name}`}
-                      onClick={() => setConfirmRemove(provider.id)}>
-                      <Trash2 aria-hidden="true" className="text-muted-foreground" />
+    <>
+      {enabled ? (
+        <SettingsAccordion id="model-providers" title="Model providers">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+              <span>Star a provider to make it the default.</span>
+              <InfoTip label="model providers">The default is used by prompts without an override.</InfoTip>
+            </div>
+            <Button type="button" variant="outline" onClick={() => edit()} disabled={busy || disabled}>Add provider</Button>
+          </div>
+          {providers.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Add a provider to use AI features.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {providers.map((provider) => {
+                const isDefault = provider.id === activeId;
+                const lastRequired = providers.length === 1;
+                return (
+                  <li key={provider.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 py-2">
+                    <Button type="button" size="icon" variant="ghost" disabled={busy || disabled}
+                      aria-label={`Set ${provider.name} as default provider`} aria-pressed={isDefault}
+                      title={isDefault ? "Default provider" : "Set as default provider"} onClick={() => onDefault(provider.id)}>
+                      <Star aria-hidden="true" className={isDefault ? "fill-current text-amber-500" : "text-muted-foreground"} />
                     </Button>
-                  </span>
-                </div>
-                {confirmRemove === provider.id && !lastRequired && (
-                  <div className="col-span-3 flex flex-wrap justify-end gap-1">
-                    <Button type="button" size="sm" variant="destructive" disabled={busy || disabled} onClick={() => {
-                      onRemove(provider.id);
-                      setConfirmRemove(null);
-                    }}>Confirm removal</Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemove(null)} disabled={busy || disabled}>Cancel</Button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                    <div className="min-w-0 space-y-1">
+                      <p className="break-words text-sm font-medium">{provider.name}</p>
+                      <p className="break-words text-sm text-muted-foreground">
+                        {provider.model} · Web search {provider.search_mode === "provider" ? "on" : "off"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button type="button" size="sm" variant="ghost" onClick={() => edit(provider)} disabled={busy || disabled}>Edit</Button>
+                      <span title={lastRequired ? "Keep at least one provider while AI features are enabled." : undefined}>
+                        <Button type="button" size="icon" variant="ghost" disabled={busy || disabled || lastRequired}
+                          aria-label={`Remove ${provider.name}`} title={lastRequired ? undefined : `Remove ${provider.name}`}
+                          onClick={() => setConfirmRemove(provider.id)}>
+                          <Trash2 aria-hidden="true" className="text-muted-foreground" />
+                        </Button>
+                      </span>
+                    </div>
+                    {confirmRemove === provider.id && !lastRequired && (
+                      <div className="col-span-3 flex flex-wrap justify-end gap-1">
+                        <Button type="button" size="sm" variant="destructive" disabled={busy || disabled} onClick={() => {
+                          onRemove(provider.id);
+                          setConfirmRemove(null);
+                        }}>Confirm removal</Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemove(null)} disabled={busy || disabled}>Cancel</Button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SettingsAccordion>
+      ) : (
+        <Button type="button" variant="outline" aria-label="Set up AI features" disabled={disabled}
+          onClick={() => edit(providers.find((provider) => provider.id === activeId), true)}>Set up</Button>
       )}
 
       <Dialog open={draft !== null} onOpenChange={(open) => { if (!open && !busy) setDraft(null); }}>
@@ -386,6 +386,6 @@ export default function AiProviders({
           </DialogContent>
         )}
       </Dialog>
-    </SettingsAccordion>
+    </>
   );
 }

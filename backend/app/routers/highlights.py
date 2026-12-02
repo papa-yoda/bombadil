@@ -5,6 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.database import get_db
+from app.services import obsidian
 from app.models import Highlight, HighlightInput
 
 router = APIRouter(prefix="/api/books", tags=["highlights"])
@@ -27,6 +28,7 @@ def create_highlight(book_id: int, data: HighlightInput, conn: sqlite3.Connectio
         (book_id, *_highlight_values(data)),
     ).fetchone()
     conn.commit()
+    obsidian.queue_after_commit(conn)
     return dict(row)
 
 
@@ -40,6 +42,7 @@ def update_highlight(book_id: int, highlight_id: int, data: HighlightInput, conn
     if not row:
         raise HTTPException(status_code=404, detail="Manual quote not found")
     conn.commit()
+    obsidian.queue_after_commit(conn)
     return dict(row)
 
 
@@ -47,6 +50,7 @@ def update_highlight(book_id: int, highlight_id: int, data: HighlightInput, conn
 def delete_highlight(book_id: int, highlight_id: int, conn: sqlite3.Connection = Depends(get_db)):
     conn.execute("DELETE FROM highlights WHERE book_id = ? AND id = ? AND source = 'manual'", (book_id, highlight_id))
     conn.commit()
+    obsidian.queue_after_commit(conn)
 
 
 def _highlight_values(data: HighlightInput) -> tuple:

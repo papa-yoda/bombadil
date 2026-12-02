@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
     return [
       {
         // AI requests use the dedicated route and its longer inference timeout.
-        source: "/api/:path((?!ai/|integrations(?:/|$)|koreader/settings(?:/|$)).*)",
+        source: "/api/:path((?!ai/|integrations(?:/|$)|obsidian/settings(?:/|$)|koreader/settings(?:/|$)).*)",
         destination: `${process.env.BOOKS_API_URL || "http://localhost:8000"}/api/:path*`,
       },
     ];
