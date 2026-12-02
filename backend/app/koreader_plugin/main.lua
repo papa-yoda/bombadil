@@ -138,6 +138,17 @@ local function note_path(folder, relative, create)
     return path
 end
 
+local function prune_empty_parents(root, path)
+    if lfs.symlinkattributes(root, "mode") ~= "directory" then return end
+    local prefix = root .. "/"
+    local parent = path:match("^(.*)/[^/]+$")
+    while parent and parent:sub(1, #prefix) == prefix do
+        local mode = lfs.symlinkattributes(parent, "mode")
+        if mode and (mode ~= "directory" or not lfs.rmdir(parent)) then return end
+        parent = parent:match("^(.*)/[^/]+$")
+    end
+end
+
 local function save_note(config, path, entry, previous)
     local temporary
     for attempt = 1, 8 do
@@ -216,6 +227,7 @@ local function sync_notes(config, result)
             local path = note_path(config.notes_folder, relative, false)
             local mode = path and lfs.symlinkattributes(path, "mode")
             if path and (not mode or (mode == "file" and matches_file(path, entry) and os.remove(path))) then
+                prune_empty_parents(config.notes_folder, path)
                 copies[relative] = nil
             else
                 error_message = error_message or ("Kept an edited or obstructed note: " .. relative)

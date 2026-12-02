@@ -69,7 +69,8 @@ class ObsidianTest(unittest.TestCase):
             self.eventually(lambda: "A comment" not in moved.read_text())
             self.assertIn("> A quote", moved.read_text())
             client.delete(highlight_url).raise_for_status()
-            self.eventually(lambda: not moved.exists())
+            self.eventually(lambda: not moved.parent.exists())
+            self.assertTrue(vault.is_dir())
             self.assertEqual(client.get(manifest_url, headers=reader).raise_for_status().json()["notes"], [])
 
     def test_metadata_from_bulk_enrichment_and_reading_status(self):
@@ -87,7 +88,7 @@ class ObsidianTest(unittest.TestCase):
                 result = client.post("/api/books/bulk", json={"books": [{"title": title}]}).raise_for_status().json()
             self.assertEqual(result["updated"], 1)
             enriched = vault / "An Author/Unknown start date/Unknown finish date.md"
-            self.eventually(lambda: enriched.is_file() and not original.exists())
+            self.eventually(lambda: enriched.is_file() and not original.parent.parent.exists())
             self.assertIn("## 2024\n", enriched.read_text())
 
             started = client.patch(f"{book_url}/status", json={"status": "Reading"}).raise_for_status().json()["date_started"]
@@ -154,10 +155,11 @@ class ObsidianTest(unittest.TestCase):
             client.post(f"{book_url}/highlights", json={"quote": "A quote"}).raise_for_status()
             settings_url = "/api/obsidian/settings"
             client.put(settings_url, json={
-                "enabled": True, "filename_template": str(vault / "{title}.md"),
+                "enabled": True, "filename_template": str(vault / "{title}/Note.md"),
             }).raise_for_status()
-            source, target = vault / "A Source.md", vault / "Z Destination.md"
+            source, target = vault / "A Source/Note.md", vault / "Z Destination/Note.md"
             previous = source.read_bytes()
+            target.parent.mkdir()
             target.write_text("Unrelated vault note.\n")
             client.patch(book_url, json={"title": "Z Destination"}).raise_for_status()
             self.eventually(lambda: bool(client.get(settings_url).raise_for_status().json()["errors"]))
@@ -167,8 +169,57 @@ class ObsidianTest(unittest.TestCase):
             target.unlink()
             status = client.post(f"{settings_url}/sync").raise_for_status().json()
             self.assertEqual(status["errors"], [])
-            self.assertFalse(source.exists())
+            self.assertFalse(source.parent.exists())
             self.assertIn("> A quote", target.read_text())
+
+    def test_retiring_missing_note_prunes_empty_parents_until_hidden_entry(self):
+        with self.export_client() as (client, vault):
+            book = client.post("/api/books", json={"title": "Novel", "author": "Author"}).raise_for_status().json()["id"]
+            book_url = f"/api/books/{book}"
+            client.post(f"{book_url}/highlights", json={"quote": "A quote"}).raise_for_status()
+            settings_url = "/api/obsidian/settings"
+            client.put(settings_url, json={
+                "enabled": True, "automated": False,
+                "filename_template": str(vault / "{author}/Reading/{title}/Note.md"),
+            }).raise_for_status()
+            client.post(f"{settings_url}/sync").raise_for_status()
+            note = vault / "Author/Reading/Novel/Note.md"
+            note.unlink()
+            note.parent.rmdir()
+            hidden = vault / "Author/.keep"
+            hidden.touch()
+            unrelated = vault / "Unrelated"
+            unrelated.mkdir()
+
+            client.delete(book_url).raise_for_status()
+            status = client.post(f"{settings_url}/sync").raise_for_status().json()
+            self.assertEqual(status["errors"], [])
+            self.assertFalse((vault / "Author/Reading").exists())
+            self.assertTrue(hidden.is_file())
+            self.assertTrue(unrelated.is_dir())
+
+    def test_retirement_does_not_follow_symlinked_folders(self):
+        with self.export_client() as (client, vault):
+            book = client.post("/api/books", json={"title": "Novel"}).raise_for_status().json()["id"]
+            book_url = f"/api/books/{book}"
+            client.post(f"{book_url}/highlights", json={"quote": "A quote"}).raise_for_status()
+            settings_url = "/api/obsidian/settings"
+            client.put(settings_url, json={
+                "enabled": True, "automated": False,
+                "filename_template": str(vault / "{title}/Reading/Note.md"),
+            }).raise_for_status()
+            client.post(f"{settings_url}/sync").raise_for_status()
+            folder = vault / "Novel"
+            target = folder.rename(vault.parent / "Moved outside vault")
+            folder.symlink_to(target, target_is_directory=True)
+            outside = target / "Reading/Note.md"
+            previous = outside.read_bytes()
+
+            client.delete(book_url).raise_for_status()
+            status = client.post(f"{settings_url}/sync").raise_for_status().json()
+            self.assertTrue(status["errors"])
+            self.assertTrue(folder.is_symlink())
+            self.assertEqual(outside.read_bytes(), previous)
 
     def test_grouping_and_reader_mirror(self):
         with tempfile.TemporaryDirectory() as directory:

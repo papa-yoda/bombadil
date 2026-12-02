@@ -51,6 +51,8 @@ Use `/Data/Notes/{author}.md` to combine an author’s highlights. Include `{tit
 
 Update the paired KOReader companion plugin and enable **Tools → Reading Tracker → Sync Notes** on each reader that should receive copies. Set **Notes folder** independently of the EPUB folder. KOReader receives the complete exported notes, including your personal text, and keeps the export’s relative folder structure. The vault is the source for these copies. Edits on a reader stay on the reader and are reported if a subsequent download conflicts with them.
 
+When sync removes an obsolete note, Bombadil and KOReader plugin 0.4.1 or later remove its empty parent folders up to their respective notes roots. To clear a folder left behind by an earlier sync, use `rmdir` on that empty folder. Updating the plugin keeps your existing pairing and settings.
+
 ## AI providers
 
 Open **Settings → AI Integration** to configure a provider and enable the features you want. Use a provider URL reachable from the backend. If Ollama runs on the Docker host, the default URL is listed in [Self-hosting](self-hosting.md#network-and-settings). Ollama must listen on an address the container can reach. Cloud providers need their own credentials and receive the data sent in requests.

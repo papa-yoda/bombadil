@@ -241,6 +241,18 @@ def read_note(path: Path) -> str | None:
         raise ValueError("The destination is occupied by a non-UTF-8 file.") from exc
 
 
+def prune_empty_parents(root: Path, path: Path) -> None:
+    for folder in path.parents:
+        if folder == root:
+            break
+        try:
+            folder.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            break
+
+
 def create_directories(path: Path) -> None:
     if not path.exists():
         create_directories(path.parent)
@@ -300,7 +312,9 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                         previous = read_note(path)
                         managed = notes.get(relative)
                         if previous is None:
-                            if managed is not None:
+                            if managed is None:
+                                prune_empty_parents(root, path)
+                            else:
                                 replace_note(path, managed, None)
                         elif relative not in tracked and path not in other_notes and previous != managed:
                             raise ValueError("An existing note occupies this path.")
@@ -314,6 +328,7 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                                 replace_note(path, remaining, previous)
                             elif read_note(path) == previous:
                                 path.unlink()
+                                prune_empty_parents(root, path)
                             else:
                                 raise ValueError("The note changed during sync.")
                         if managed is None:
