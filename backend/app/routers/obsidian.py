@@ -47,7 +47,7 @@ def save(config: obsidian.ExportSettings, conn: sqlite3.Connection = Depends(get
     with obsidian.LOCK:
         previous = obsidian.settings(conn)
         changed = previous.model_dump(exclude={"automated"}) != config.model_dump(exclude={"automated"})
-        if config.enabled or config.filename_template != previous.filename_template:
+        if config.enabled or (config.root_folder and config.root_folder != previous.root_folder):
             validate(config, conn)
         stored = {**config.model_dump(), "synced_folder": obsidian.stored_config(conn).get("synced_folder")}
         conn.execute(

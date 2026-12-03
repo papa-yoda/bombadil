@@ -35,7 +35,6 @@ export const settingsSections = [
     children: [{
       id: "obsidian", label: "Markdown files",
       children: [
-        { id: "obsidian-layout", label: "File name and headings" },
         { id: "obsidian-sync", label: "Sync" },
       ],
     }],

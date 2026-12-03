@@ -12,32 +12,26 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock
-from typing import Literal
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field
 
 from app.services.integrations import allowed_roots
 
-Metadata = Literal["author", "title", "highlight_date", "year_published", "date_started", "date_finished"]
 START = "<!-- bombadil:highlights:start -->"
 END = "<!-- bombadil:highlights:end -->"
 SECTION = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?:\r?\n|$)", re.M | re.S)
 MARKERS = re.compile(r"^(?:" + re.escape(START) + "|" + re.escape(END) + r")\r?$", re.M)
+EMPTY_SECTION = f"{START}\n{END}\n"
 LOCK = RLock()
 WAKE = Event()
-MISSING = {
-    "author": "Unknown author", "highlight_date": "Unknown highlight date",
-    "year_published": "Unknown publication year", "date_started": "Unknown start date",
-    "date_finished": "Unknown finish date", "title": "Untitled",
-}
-BOOK_METADATA_FIELDS = frozenset(MISSING) - {"highlight_date"}
+BOOK_METADATA_FIELDS = frozenset({"author", "title"})
 
 
 class ExportSettings(BaseModel):
     enabled: bool = False
     automated: bool = True
-    filename_template: str = Field(default="", max_length=4096)
-    headings: list[Metadata] = Field(default_factory=list, max_length=5)
+    root_folder: str = Field(default="", max_length=4096)
 
 
 def stored_config(conn: sqlite3.Connection) -> dict:
@@ -59,15 +53,14 @@ def queue_after_commit(conn: sqlite3.Connection) -> None:
         logging.getLogger(__name__).exception("Could not queue the Markdown export")
 
 
-def relative_parts(value: str, templates: bool = False) -> list[str]:
+def relative_parts(value: str) -> list[str]:
     if not value:
         return []
     parts = value.rstrip("/").split("/")
     for part in parts:
-        literal = re.sub(r"\{([a-z_]+)\}", lambda m: "field" if m[1] in MISSING else m[0], part) if templates else part
-        if literal.casefold() in ("", ".", "..", ".obsidian", ".git", ".trash") or re.search(r'[\x00-\x1f<>:"\\|?*{}]', literal):
-            raise ValueError("Use valid path components and supported metadata fields.")
-        if len(literal.encode()) > 180:
+        if part.casefold() in ("", ".", "..", ".obsidian", ".git", ".trash") or re.search(r'[\x00-\x1f<>:"\\|?*{}]', part):
+            raise ValueError("Use valid path components.")
+        if len(part.encode()) > 180:
             raise ValueError("A folder name is too long.")
     return parts
 
@@ -91,80 +84,60 @@ def markdown_line(value: str) -> str:
     return re.sub(r"([\\`*_\[\]<>#&])", r"\\\1", value)
 
 
-def render(rows: list[dict], headings: list[Metadata], depth: int = 2) -> list[str]:
-    if headings:
-        groups = defaultdict(list)
-        for row in rows:
-            groups[row[headings[0]]].append(row)
-        lines = []
-        for label, entries in sorted(groups.items(), key=lambda group: (group[0].casefold(), group[0])):
-            lines.extend([f"{'#' * depth} {markdown_line(label)}", ""])
-            lines.extend(render(entries, headings[1:], depth + 1))
-        return lines
-    lines = []
+def render(rows: list[sqlite3.Row], namespace: UUID) -> str:
+    title = markdown_line(rows[0]["title"].strip() or "Untitled")
+    author = markdown_line((rows[0]["author"] or "").strip() or "Unknown author")
+    lines = [START, f"# {title}", "", f"By {author}", ""]
     for row in rows:
-        lines.extend("> " + line for line in row["quote"].splitlines())
+        highlight_id = row["id"]
+        block_id = uuid5(namespace, f"highlight-{highlight_id}")
+        citation = f"{author}, *{title}*"
+        if row["location"]:
+            citation += f", {markdown_line(row['location'])}"
+        quote = markdown_line(row["quote"])
+        lines.extend([
+            f"## highlight-{highlight_id}", "",
+            f"- “{quote}” — {citation}",
+            f"  id:: {block_id}",
+        ])
         if row["note"]:
-            lines.extend(["", *("> " + line for line in row["note"].splitlines())])
-        if row["location"] or row["source_url"]:
-            lines.extend(["", " · ".join(markdown_line(value) for value in (row["location"], row["source_url"]) if value)])
+            lines.append(f"  - Note: {markdown_line(row['note'])}")
+        if row["source_url"]:
+            lines.append(f"  - Source: {markdown_line(row['source_url'])}")
         lines.append("")
-    return lines
+    lines.extend([END, ""])
+    return "\n".join(lines)
 
 
-def template_parts(template: str) -> tuple[Path, list[str]]:
-    if not template.startswith("/") or not template.endswith(".md"):
-        raise ValueError("Enter an absolute server path ending in .md.")
-    parts = relative_parts(template[1:], templates=True)
-    root = Path("/")
-    while len(parts) > 1 and "{" not in parts[0]:
-        root /= parts.pop(0)
-    check_directory(root)
-    return root, parts
-
-
-def build_notes(conn: sqlite3.Connection, config: ExportSettings, parts: list[str]) -> dict[str, str]:
-    if len(set(config.headings)) != len(config.headings):
-        raise ValueError("Choose each heading field only once.")
+def build_notes(conn: sqlite3.Connection, *, save_paths: bool = False) -> dict[str, str]:
+    namespace = UUID(conn.execute("SELECT namespace FROM obsidian_block_namespace WHERE id = 1").fetchone()[0])
     groups = defaultdict(list)
     for row in conn.execute("""
-        SELECT b.id AS book, b.title, b.author, b.year_published, b.date_started, b.date_finished,
-               h.quote, h.note, h.location, h.source_url,
-               substr(CASE h.source WHEN 'manual' THEN h.created_at ELSE h.highlighted_at END, 1, 10) AS highlight_date
+        SELECT b.id AS book, b.title, b.author, h.id, h.quote, h.note, h.location, h.source_url
         FROM highlights h JOIN books b ON b.id = h.book_id
-        ORDER BY COALESCE(h.highlighted_at, h.created_at), h.id
+        ORDER BY b.id, COALESCE(h.highlighted_at, h.created_at), h.id
     """):
-        entry = dict(row)
-        for field, fallback in MISSING.items():
-            entry[field] = str(entry[field] or "").strip() or fallback
-        expanded = [re.sub(r"\{([a-z_]+)\}", lambda m: filename(entry[m[1]]), part) for part in parts]
-        relative = "/".join(expanded)
-        relative_parts(relative)
-        identity = entry["book"] if "{title}" in config.filename_template else None
-        groups[(relative.casefold(), identity)].append((relative, entry))
+        groups[row["book"]].append(row)
 
-    candidates = defaultdict(list)
-    for (folded, identity), group in groups.items():
-        base = min(path for path, _ in group)[:-3]
-        entries = [entry for _, entry in group]
-        label = entries[0]["title"] if identity is not None else Path(base).name
-        candidates[folded[:-3]].append((base, identity, label, entries))
-
+    paths = dict(conn.execute("SELECT book_id, path FROM obsidian_book_paths"))
+    # Logseq OG identifies pages by basename even when their folders differ.
+    reserved = {Path(path).name.casefold() for path in paths.values()}
     notes = {}
-    reserved = set(candidates)
-    for colliding in candidates.values():
-        for base, identity, label, entries in colliding:
-            if len(colliding) > 1:
-                suffix = key(json.dumps(identity))
-                candidate = f"{base} ({suffix[:12]})"
-                index = 2
-                while candidate.casefold() in reserved:
-                    candidate = f"{base} ({suffix[:12]}-{index})"
-                    index += 1
-                base = candidate
-                reserved.add(base.casefold())
-            lines = [START, f"# {markdown_line(label)}", "", *render(entries, config.headings), END, ""]
-            notes[f"{base}.md"] = "\n".join(lines)
+    for book, rows in groups.items():
+        if book not in paths:
+            author = filename((rows[0]["author"] or "").strip() or "Unknown author")
+            title = filename(rows[0]["title"].strip() or "Untitled")
+            name = f"{title}.md"
+            suffix = 2
+            while name.casefold() in reserved:
+                name = f"{title} ({suffix}).md"
+                suffix += 1
+            reserved.add(name.casefold())
+            paths[book] = f"{author}/{name}"
+            if save_paths:
+                conn.execute("INSERT INTO obsidian_book_paths (book_id, path) VALUES (?, ?)",
+                             (book, paths[book]))
+        notes[paths[book]] = render(rows, namespace)
     return notes
 
 
@@ -196,17 +169,20 @@ def check_directory(path: Path) -> None:
         raise ValueError(f"Read, write and traversal access required: {nearest}")
 
 
+def export_folder(value: str) -> Path:
+    if not value.startswith("/"):
+        raise ValueError("Enter an absolute export folder on the Bombadil server.")
+    relative_parts(value[1:])
+    root = Path(value)
+    check_directory(root)
+    return root
+
+
 def validate_settings(conn: sqlite3.Connection, config: ExportSettings) -> None:
-    root, parts = template_parts(config.filename_template)
-    notes = build_notes(conn, config, parts)
+    root = export_folder(config.root_folder)
     tracked = {Path(row["vault"]) / row["path"] for row in conn.execute("SELECT vault, path FROM obsidian_notes")}
-    targets = set(notes)
-    if "{" not in config.filename_template:
-        targets.add(parts[0])
-    for relative in targets:
+    for relative in build_notes(conn):
         path = safe_path(root, relative)
-        if any(str(parent) in targets for parent in Path(relative).parents):
-            raise ValueError(f"A note also occupies a required folder: {path}")
         check_directory(path.parent)
         if path.exists():
             if path not in tracked or not path.is_file() or not os.access(path, os.R_OK | os.W_OK):
@@ -216,7 +192,7 @@ def validate_settings(conn: sqlite3.Connection, config: ExportSettings) -> None:
 
 def reader_vault(conn: sqlite3.Connection) -> Path:
     stored = stored_config(conn)
-    return Path(stored["synced_folder"]) if stored.get("synced_folder") else template_parts(settings(conn).filename_template)[0]
+    return export_folder(stored.get("synced_folder") or settings(conn).root_folder)
 
 
 def safe_path(root: Path, relative: str) -> Path:
@@ -295,8 +271,12 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
             return
         errors = []
         try:
-            root, parts = template_parts(config.filename_template)
-            notes = build_notes(conn, config, parts)
+            root = export_folder(config.root_folder)
+            with conn:
+                notes = build_notes(conn, save_paths=True)
+            assigned = {row["path"] for row in conn.execute(
+                "SELECT path FROM obsidian_book_paths JOIN books ON books.id = book_id"
+            )}
             tracked = {row["path"] for row in conn.execute("SELECT path FROM obsidian_notes WHERE vault = ?", (str(root),))}
             other_notes = {
                 Path(row["vault"]) / row["path"]: (row["vault"], row["path"])
@@ -311,6 +291,7 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                         path = safe_path(root, relative)
                         previous = read_note(path)
                         managed = notes.get(relative)
+                        keep_empty = False
                         if previous is None:
                             if managed is None:
                                 prune_empty_parents(root, path)
@@ -325,18 +306,24 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                         else:
                             remaining = previous[:section.start()] + previous[section.end():]
                             if remaining.strip():
-                                replace_note(path, remaining, previous)
+                                keep_empty = relative in assigned
+                                replacement = EMPTY_SECTION if keep_empty else ""
+                                replace_note(path, previous[:section.start()] + replacement +
+                                             previous[section.end():], previous)
                             elif read_note(path) == previous:
                                 path.unlink()
                                 prune_empty_parents(root, path)
                             else:
                                 raise ValueError("The note changed during sync.")
-                        if managed is None:
+                        if managed is None and not keep_empty:
                             conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", (str(root), relative))
                         else:
                             if path in other_notes:
                                 conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", other_notes[path])
-                            conn.execute("INSERT OR IGNORE INTO obsidian_notes VALUES (?, ?)", (str(root), relative))
+                            conn.execute("""
+                                INSERT INTO obsidian_notes (vault, path, active) VALUES (?, ?, ?)
+                                ON CONFLICT(vault, path) DO UPDATE SET active = excluded.active
+                                """, (str(root), relative, not keep_empty))
                         conn.commit()
                     except (OSError, ValueError) as exc:
                         errors.append(f"{relative} — {exc}")
@@ -356,11 +343,11 @@ def synced_notes(conn: sqlite3.Connection) -> dict[str, str] | None:
     config = settings(conn)
     if not config.enabled:
         return None
-    root = reader_vault(conn)
     status = conn.execute("SELECT synced_at, errors FROM obsidian_settings WHERE id = 1").fetchone()
-    if config.automated and (not status["synced_at"] or json.loads(status["errors"])):
+    if json.loads(status["errors"]) or (config.automated and not status["synced_at"]):
         raise ValueError("The Markdown export has pending changes or errors. Check its sync status.")
-    paths = [row["path"] for row in conn.execute("SELECT path FROM obsidian_notes WHERE vault = ?", (str(root),))]
+    root = reader_vault(conn)
+    paths = [row["path"] for row in conn.execute("SELECT path FROM obsidian_notes WHERE vault = ? AND active", (str(root),))]
     return {path: path for path in paths}
 
 

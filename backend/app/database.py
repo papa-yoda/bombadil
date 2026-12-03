@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import sqlite3
@@ -214,10 +215,35 @@ def init_db() -> None:
     conn.execute("UPDATE ai_lookup_settings SET search_key = NULL WHERE search_key IS NOT NULL")
     conn.commit()
 
+    if "active" not in {row["name"] for row in conn.execute("PRAGMA table_info(obsidian_notes)")}:
+        conn.execute("ALTER TABLE obsidian_notes ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+    _migrate_markdown_export_settings(conn)
+
     # Backfill reading_log from finished books (one-time, idempotent)
     _backfill_reading_log(conn)
 
     conn.close()
+
+
+def _migrate_markdown_export_settings(conn: sqlite3.Connection) -> None:
+    row = conn.execute("SELECT config FROM obsidian_settings WHERE id = 1").fetchone()
+    if row is None:
+        return
+    config = json.loads(row["config"])
+    if "filename_template" not in config and "headings" not in config:
+        return
+
+    template = config.pop("filename_template", "")
+    config.pop("headings", None)
+    if template and "root_folder" not in config:
+        root = Path("/")
+        for part in Path(template).parent.parts[1:]:
+            if "{" in part:
+                break
+            root /= part
+        config["root_folder"] = str(root)
+    with conn:
+        conn.execute("UPDATE obsidian_settings SET config = ? WHERE id = 1", (json.dumps(config),))
 
 
 def _clean_legacy_kosync_documents(conn: sqlite3.Connection) -> None:

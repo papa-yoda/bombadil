@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS books (
     updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS author_aliases (
+    alias_key TEXT PRIMARY KEY,
+    preferred_name TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS genres (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE
@@ -215,5 +220,19 @@ CREATE TABLE IF NOT EXISTS obsidian_settings (
 CREATE TABLE IF NOT EXISTS obsidian_notes (
     vault TEXT NOT NULL,
     path TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (vault, path)
 );
+
+-- Keep assigned paths reserved after deletion so old links cannot target a different book.
+CREATE TABLE IF NOT EXISTS obsidian_book_paths (
+    book_id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS obsidian_block_namespace (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    namespace TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO obsidian_block_namespace (id, namespace) VALUES (1, lower(hex(randomblob(16))));

@@ -11,8 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.database import get_db
-from app.models import BookCreate, BookResponse
-from app.routers.books import _fetch_book, create_book
+from app.models import AuthorMatch, BookCreate, BookResponse
+from app.routers.books import _fetch_book, _remember_author_choice, create_book
+from app.services import author_names
 from app.services.ai_lookup import (
     DEFAULT_MODEL, DEFAULT_PROMPT, SIMILAR_BOOKS_PROMPT, LookupCandidate, local_url, lookup, normalize_words, test_configuration,
 )
@@ -393,17 +394,36 @@ def _require_enabled(settings: StoredSettings) -> None:
         raise HTTPException(409, "Enable AI Integration in Settings to use this feature.")
 
 
-@router.post("/lookup", response_model=list[LookupCandidate])
+class CandidateWithAuthorMatches(LookupCandidate):
+    author_matches: list[AuthorMatch]
+
+
+class RecommendationChoice(LookupCandidate):
+    author_variant: str | None = None
+
+
+def _with_author_matches(conn: sqlite3.Connection, candidates: list[LookupCandidate]) -> list[CandidateWithAuthorMatches]:
+    existing = author_names.credits(conn)
+    return [
+        CandidateWithAuthorMatches(
+            **candidate.model_dump(), author_matches=author_names.matches(conn, candidate.author, existing),
+        )
+        for candidate in candidates
+    ]
+
+
+@router.post("/lookup", response_model=list[CandidateWithAuthorMatches])
 async def lookup_item(data: LookupRequest, conn: sqlite3.Connection = Depends(get_db)):
     settings = _settings(conn)
     _require_enabled(settings)
     provider = _connection(_provider_row(conn, settings.lookup_provider_id or settings.active_provider_id))
     if data.local_only:
         provider = replace(provider, search_mode="off")
-    return await _run_lookup(provider, data.query, prompt=settings.prompt or DEFAULT_PROMPT)
+    candidates = await _run_lookup(provider, data.query, prompt=settings.prompt or DEFAULT_PROMPT)
+    return _with_author_matches(conn, candidates)
 
 
-@router.post("/similar", response_model=list[LookupCandidate])
+@router.post("/similar", response_model=list[CandidateWithAuthorMatches])
 async def similar_books(data: SimilarBooksRequest, conn: sqlite3.Connection = Depends(get_db)):
     book = _fetch_book(conn, data.book_id)
     seed = {
@@ -428,24 +448,27 @@ async def similar_books(data: SimilarBooksRequest, conn: sqlite3.Connection = De
         if identity and identity not in seen:
             seen.add(identity)
             results.append(candidate)
-    return results
+    return _with_author_matches(conn, results)
 
 
 @router.post("/import-recommendation", response_model=RecommendationImport)
-def import_recommendation(data: LookupCandidate, conn: sqlite3.Connection = Depends(get_db)):
+def import_recommendation(data: RecommendationChoice, conn: sqlite3.Connection = Depends(get_db)):
     title = data.title.strip()
     identity = normalize_words(title)
     if not identity:
         raise HTTPException(400, "Enter a title to add this recommendation.")
     author = normalize_words(data.author or "")
+    original_author = normalize_words(data.author_variant or "")
     isbn = normalize_words(data.isbn or "").replace(" ", "")
 
     conn.execute("BEGIN IMMEDIATE")
+    _remember_author_choice(conn, data.author_variant, data.author)
     for row in conn.execute("SELECT id, title, author, isbn FROM books ORDER BY id"):
         existing_author = normalize_words(row["author"] or "")
         existing_isbn = normalize_words(row["isbn"] or "").replace(" ", "")
         same_title = normalize_words(row["title"]) == identity
-        if (isbn and isbn == existing_isbn) or (same_title and (not author or not existing_author or author == existing_author)):
+        same_credit = not author or not existing_author or existing_author in {author, original_author}
+        if (isbn and isbn == existing_isbn) or (same_title and same_credit):
             conn.commit()
             return RecommendationImport(book=_fetch_book(conn, row["id"]), already_added=True)
 

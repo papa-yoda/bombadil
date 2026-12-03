@@ -43,11 +43,15 @@ BOMBADIL_OBSIDIAN_VAULT_HOST=/path/to/your/vault \
   docker compose -f compose.yml -f compose.obsidian.yml up -d --build
 ```
 
-In **Settings → Highlight Export → Markdown files**, turn on export and enter an absolute **Markdown File Name**, such as `/obsidian-vault/Notes/{author}/{title}.md` with the Compose override. The path must be within the configured server locations or the optional `BOMBADIL_OBSIDIAN_VAULT`. **Save** checks the path and enables export. Bombadil creates missing folders during sync.
+In **Settings → Highlight Export → Markdown files**, set **Export folder** to an absolute path on the Bombadil server, such as `/obsidian-vault/Highlights` with the Compose override. The folder must be within the configured server locations or the optional `BOMBADIL_OBSIDIAN_VAULT`. Bombadil creates missing folders during sync. Keep journals and other writing in sibling folders in your vault.
 
-Use `/Data/Notes/{author}.md` to combine an author’s highlights. Include `{title}` to keep different books separate even when their titles match. Edit the template or **Headings within each note** in Settings and select **Save settings**. Older imported annotations may appear under **Unknown highlight date** until their reader uploads them again.
+Bombadil writes one note per book at `Author/Book Title.md`. Each highlight is a block containing the quote, author, book title, and chapter or page when available. Personal annotations and source URLs appear below it. In Logseq OG, use **Block reference** to select the quote, or paste `((UUID))` with the value from the block's `id::` line. The reference displays the quote and citation together. The ID survives changes to the quote or book metadata.
 
-**Automated** is on by default. Editing book metadata updates export paths and headings that use it. Deleting a highlight or book removes its exported content. When a file has no highlights left, Bombadil removes the file if it contains only exported content. Personal text outside the marked section stays at its original path. Turn **Automated** off and save to apply changes with **Sync now**.
+Each highlight also keeps a permanent Markdown heading such as `highlight-42`. From a note in a sibling `Writing` folder, an editor that supports relative heading links can open `../Highlights/Ursula%20K.%20Le%20Guin/The%20Dispossessed.md#highlight-42`.
+
+**Automated** is on by default. Editing the book title or author updates the note contents while preserving the assigned path. Deleting a highlight or book removes its exported content. Personal text outside the managed section stays at its original path. Turn **Automated** off and use **Sync now** to apply changes manually.
+
+After upgrading from a custom filename or headings setup, the next sync rewrites exports into the per-book layout. Personal text stays at its original path. Update links to any exported files that moved during this one-time migration.
 
 Update the paired KOReader companion plugin and enable **Tools → Reading Tracker → Sync Notes** on each reader that should receive copies. Set **Notes folder** independently of the EPUB folder. KOReader receives the complete exported notes, including your personal text, and keeps the export’s relative folder structure. The vault is the source for these copies. Edits on a reader stay on the reader and are reported if a subsequent download conflicts with them.
 

@@ -2,10 +2,11 @@
 
 import { Button } from "@/components/ui/button";
 import { findSimilarBooks, getAiIntegrationStatus, importRecommendation } from "@/lib/api";
-import { AiLookupCandidate, Book } from "@/lib/types";
+import { AiLookupCandidate, AuthorMatch, Book } from "@/lib/types";
 import { Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import BookCover from "./BookCover";
+import AuthorMatchReview from "./AuthorMatchReview";
 
 type ImportStatus = "adding" | "added" | "in library";
 
@@ -23,12 +24,14 @@ export default function SimilarBooks({ bookId, onImported }: {
   const [imports, setImports] = useState<Record<string, ImportStatus>>({});
   const [searchError, setSearchError] = useState<string | null>(null);
   const [importErrors, setImportErrors] = useState<Record<string, string>>({});
+  const [review, setReview] = useState<{ key: string; matches: AuthorMatch[] } | null>(null);
 
   const find = async () => {
     setSearching(true);
     setSearchError(null);
     try {
       setResults(await findSimilarBooks(bookId));
+      setReview(null);
       setImportErrors({});
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : "AI Integration could not find similar books.");
@@ -37,11 +40,14 @@ export default function SimilarBooks({ bookId, onImported }: {
     }
   };
 
-  const add = async (candidate: AiLookupCandidate, key: string) => {
+  const add = async (candidate: AiLookupCandidate, key: string, preferred?: string | null) => {
     setImports((current) => ({ ...current, [key]: "adding" }));
     setImportErrors((current) => ({ ...current, [key]: "" }));
     try {
-      const result = await importRecommendation(candidate);
+      const result = await importRecommendation({
+        ...candidate, ...(preferred && candidate.author && { author: preferred, author_variant: candidate.author }),
+      });
+      setReview((current) => current?.key === key ? null : current);
       setImports((current) => ({ ...current, [key]: result.already_added ? "in library" : "added" }));
       onImported(result.book);
     } catch (err) {
@@ -75,6 +81,7 @@ export default function SimilarBooks({ bookId, onImported }: {
       {results?.map((candidate) => {
         const key = `${candidate.title}:${candidate.author ?? ""}`;
         const status = imports[key];
+        const currentReview = review?.key === key ? review : null;
         return (
           <article key={key} className="space-y-2 rounded-lg border p-3">
             <div className="flex gap-3">
@@ -112,11 +119,26 @@ export default function SimilarBooks({ bookId, onImported }: {
               <Button
                 type="button" size="sm" variant="outline" className="ml-auto"
                 aria-label={status ? undefined : `Add ${candidate.title} to backlog`}
-                onClick={() => add(candidate, key)} disabled={status != null}
+                onClick={() => {
+                  if (candidate.author && candidate.author_matches?.length) {
+                    setReview({ key, matches: candidate.author_matches });
+                  } else {
+                    add(candidate, key);
+                  }
+                }} disabled={status != null}
               >
                 {status === "adding" ? "Adding…" : status === "added" ? "Added to backlog" : status === "in library" ? "Already in library" : "Add to backlog"}
               </Button>
             </div>
+            {candidate.author && currentReview && (
+              <AuthorMatchReview author={candidate.author} matches={currentReview.matches} onClose={() => setReview(null)}
+                onChoose={(choice) => { setReview(null); add(candidate, key, choice); }}
+                onMatchesChanged={(matches) => {
+                  setReview((current) => current?.key === key ? { key, matches } : current);
+                  setResults((current) => current?.map((item) => item.author === candidate.author
+                    ? { ...item, author_matches: matches } : item) ?? null);
+                }} />
+            )}
             {importErrors[key] && <p role="alert" className="text-sm text-destructive">{importErrors[key]}</p>}
           </article>
         );

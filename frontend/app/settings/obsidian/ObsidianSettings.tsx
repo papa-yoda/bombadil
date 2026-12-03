@@ -10,26 +10,12 @@ import FeatureCard from "../_components/FeatureCard";
 import SettingsAccordion from "../_components/SettingsAccordion";
 import { useSettingsSave } from "../_components/SettingsSave";
 
-const fields = {
-  author: "Author",
-  title: "Book Title",
-  highlight_date: "Date highlighted",
-  year_published: "Publication year",
-  date_started: "Date started",
-  date_finished: "Date finished",
-} as const;
-
-type Metadata = keyof typeof fields;
 type Config = {
   enabled: boolean;
-  filename_template: string;
+  root_folder: string;
   automated: boolean;
-  headings: Metadata[];
 };
 type SyncState = { config: Config; synced_at: string | null; errors: string[] };
-
-const options = Object.entries(fields) as [Metadata, string][];
-const selectClass = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 
 async function request<T>(action = "", method = "GET", config?: Config, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/obsidian/settings" + action, {
@@ -48,17 +34,17 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "Could not update Markdown export settings.";
 }
 
-const example = "/Data/Notes/{author}/{title}.md";
+const example = "/Data/Highlights";
 
-function TemplateField({ value, change, error }: { value: string; change: (text: string) => void; error: string }) {
+function ExportFolderField({ value, change, error }: { value: string; change: (text: string) => void; error: string }) {
   return <div className="min-w-0 space-y-1">
     <label className="block space-y-1 text-sm font-medium">
-      <span>Markdown File Name</span>
+      <span>Export folder</span>
       <Input value={value} placeholder={example} maxLength={4096} aria-invalid={!!error}
-        aria-describedby="markdown-template-help" onChange={event => change(event.target.value)} />
+        aria-describedby="markdown-folder-help" onChange={event => change(event.target.value)} />
     </label>
-    <p id="markdown-template-help" className="text-xs text-muted-foreground">
-      Supported fields are {options.map(([field]) => `{${field}}`).join(", ")}.
+    <p id="markdown-folder-help" className="text-xs text-muted-foreground">
+      Absolute path on the Bombadil server. Each book is saved as Author/Book Title.md.
     </p>
     {error && <p role="alert" className="wrap-anywhere text-sm text-destructive">{error}</p>}
   </div>;
@@ -74,6 +60,8 @@ export default function ObsidianSettings() {
   const [setup, setSetup] = useState<string | null>(null);
   const [setupError, setSetupError] = useState("");
   const dirty = JSON.stringify(saved?.config) !== JSON.stringify(config);
+  const needsValidation = !!config && (config.enabled ||
+    (!!config.root_folder && config.root_folder !== saved?.config.root_folder));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,7 +81,7 @@ export default function ObsidianSettings() {
   }, []);
 
   useEffect(() => {
-    if (!config?.enabled) return;
+    if (!config || !needsValidation) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       request<boolean>("/validate", "POST", config, controller.signal).then(() => {
@@ -110,7 +98,7 @@ export default function ObsidianSettings() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [config]);
+  }, [config, needsValidation]);
 
   async function persist(next: Config) {
     const state = await request<SyncState>("", "PUT", next);
@@ -119,7 +107,7 @@ export default function ObsidianSettings() {
     setError("");
   }
 
-  useSettingsSave("obsidian", dirty, busy || !!(dirty && config?.enabled && validated !== config), async () => {
+  useSettingsSave("obsidian", dirty, busy || !!(dirty && needsValidation && validated !== config), async () => {
     if (!config) return;
     try {
       await persist(config);
@@ -150,19 +138,18 @@ export default function ObsidianSettings() {
     }
   }
 
-  const available = options.filter(([field]) => !config.headings.includes(field));
   return (
     <>
     <Dialog open={setup !== null} onOpenChange={open => { if (!open && !busy) setSetup(null); }}>
       <DialogContent>
         <DialogTitle>Set up Markdown files</DialogTitle>
-        <DialogDescription>Enter a filename template on the Bombadil server.</DialogDescription>
+        <DialogDescription>Choose an export folder on the Bombadil server.</DialogDescription>
         <form className="space-y-4" onSubmit={async event => {
           event.preventDefault();
           if (setup === null || busy) return;
           setBusy(true);
           try {
-            await persist({ ...config, enabled: true, filename_template: setup });
+            await persist({ ...config, enabled: true, root_folder: setup });
             setSetup(null);
           } catch (err) {
             setSetupError(message(err));
@@ -170,7 +157,7 @@ export default function ObsidianSettings() {
             setBusy(false);
           }
         }}>
-          <TemplateField value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
+          <ExportFolderField value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => setSetup(null)}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
@@ -183,45 +170,19 @@ export default function ObsidianSettings() {
       title="Markdown files"
       description="Write highlights and quotes to Markdown notes."
       toggle={{ checked: config.enabled, disabled: busy, onChange: enabled => {
-        if (enabled && !saved?.config.filename_template) {
+        if (enabled && !config.root_folder) {
           setSetup("");
           setSetupError("");
         } else {
-          setConfig({ ...config, enabled, filename_template: enabled ? config.filename_template : saved?.config.filename_template ?? "" });
+          setValidationError("");
+          setConfig({ ...config, enabled, root_folder: enabled ? config.root_folder : saved?.config.root_folder ?? "" });
         }
       } }}
     >
-      <SettingsAccordion id="obsidian-layout" title="File name and headings" defaultOpen>
-        <TemplateField value={config.filename_template} error={validationError} change={filename_template => {
-          setValidationError("");
-          setConfig({ ...config, filename_template });
-        }} />
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Headings within each note</legend>
-          {config.headings.length > 0 && <ol className="space-y-2">
-            {config.headings.map((field, index) => (
-              <li key={field} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-36">{fields[field]}</span>
-                <Button type="button" size="sm" variant="outline" disabled={index === 0}
-                  aria-label={`Move ${fields[field]} up`} onClick={() => {
-                    const headings = [...config.headings];
-                    [headings[index - 1], headings[index]] = [headings[index], headings[index - 1]];
-                    setConfig({ ...config, headings });
-                  }}>Move up</Button>
-                <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${fields[field]}`}
-                  onClick={() => setConfig({ ...config, headings: config.headings.filter((value) => value !== field) })}>
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ol>}
-          {config.headings.length < 5 && <select className={selectClass} aria-label="Add a heading" value=""
-            onChange={(event) => setConfig({ ...config, headings: [...config.headings, event.target.value as Metadata] })}>
-            <option value="" disabled>Add a heading</option>
-            {available.map(([field, label]) => <option key={field} value={field}>{label}</option>)}
-          </select>}
-        </fieldset>
-      </SettingsAccordion>
+      <ExportFolderField value={config.root_folder} error={validationError} change={root_folder => {
+        setValidationError("");
+        setConfig({ ...config, root_folder });
+      }} />
       <SettingsAccordion id="obsidian-sync" title="Sync">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium">Automated</span>

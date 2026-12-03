@@ -140,8 +140,8 @@ export default function HomePage() {
         <BookModal
           book={selectedBook}
           onClose={closeBook}
-          onUpdated={(updated) => {
-            setBooks((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+          onUpdated={(updated, relatedBookIds) => {
+            setBooks((bs) => applyBookChange(bs, { book: updated, relatedBookIds }));
             setSelectedBook((current) => current?.id === updated.id ? updated : current);
           }}
           onImported={(imported) => {

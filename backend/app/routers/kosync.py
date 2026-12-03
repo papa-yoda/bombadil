@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from app.database import get_db
 from app.models import KoSyncAddItem, KoSyncDocumentInfo, KoSyncInboxDismissal, KoSyncProgressResponse, KoSyncProgressUpdate, KoSyncUserCreate
 from app.reading_log import log_reading_progress
-from app.services import obsidian
 from app.services.integrations import integration_operation
 from app.services.koreader import settings
 from app.services.koreader_documents import match_documents
@@ -148,17 +147,14 @@ def update_progress(
     ).fetchone()
 
     book_id = row["book_id"]
-    activity_status_changed = False
     if book_id is not None:
         _update_book_progress(conn, book_id, data.percentage, now)
         if advancing and confirmed:
-            activity_status_changed = _apply_activity_status(
+            _apply_activity_status(
                 conn, book_id, data.percentage, now, auto_start=automation.auto_start, auto_finish=automation.auto_finish,
             )
 
     conn.commit()
-    if activity_status_changed:
-        obsidian.queue_after_commit(conn)
     return {"document": data.document, "timestamp": ts}
 
 
@@ -425,19 +421,18 @@ def _create_synced_book(
 
 def _apply_activity_status(
     conn: sqlite3.Connection, book_id: int, percentage: float, now: str, *, auto_start: bool, auto_finish: bool,
-) -> bool:
+) -> None:
     today = date.today().isoformat()
     if auto_finish and percentage == 1:
-        return conn.execute(
+        conn.execute(
             """UPDATE books SET status = 'Finished', date_started = COALESCE(date_started, ?),
                       date_finished = ?, updated_at = ?
                WHERE id = ? AND status IN ('Reading', 'TBR', 'Up Next')""",
             (today, today, now, book_id),
-        ).rowcount > 0
-    if auto_start:
-        return conn.execute(
+        )
+    elif auto_start:
+        conn.execute(
             """UPDATE books SET status = 'Reading', date_started = COALESCE(date_started, ?), updated_at = ?
                WHERE id = ? AND status IN ('TBR', 'Up Next')""",
             (today, now, book_id),
-        ).rowcount > 0
-    return False
+        )
