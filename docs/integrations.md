@@ -47,7 +47,7 @@ In **Settings → Highlight Export → Markdown files**, set **Export folder** t
 
 Bombadil writes one note per book at `Author/Book Title.md`. Each highlight is a block containing the quote, author, book title, and chapter or page when available. Personal annotations and source URLs appear below it. In Logseq OG, use **Block reference** to select the quote, or paste `((UUID))` with the value from the block's `id::` line. The reference displays the quote and citation together. The ID survives changes to the quote or book metadata.
 
-Each highlight also keeps a permanent Markdown heading such as `highlight-42`. From a note in a sibling `Writing` folder, an editor that supports relative heading links can open `../Highlights/Ursula%20K.%20Le%20Guin/The%20Dispossessed.md#highlight-42`.
+The next sync removes generated per-highlight headings from existing exports. Links to those headings, such as `#highlight-42`, lose their targets. Existing Logseq block references keep working with the same IDs.
 
 **Automated** is on by default. Editing the book title or author updates the note contents while preserving the assigned path. Deleting a highlight or book removes its exported content. Personal text outside the managed section stays at its original path. Turn **Automated** off and use **Sync now** to apply changes manually.
 
