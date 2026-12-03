@@ -90,6 +90,7 @@ export interface ReadingActivity {
   period: string;
   pages: number;
   books: number;
+  book_ids?: number[];
 }
 
 export type Resolution = "day" | "week" | "month";

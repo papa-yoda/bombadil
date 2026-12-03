@@ -4,6 +4,7 @@ import { applyBookChange, useBookChanges } from "@/lib/bookChanges";
 import BookCover from "@/components/BookCover";
 import BookProgress from "@/components/BookProgress";
 import BookModal from "@/components/BookModal";
+import RequestError from "@/components/RequestError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -149,7 +150,8 @@ function GroupSection({ label, books, onClick }: { label: string; books: Book[];
 export default function BacklogPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [lists, setLists] = useState<ListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "success" | "error">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
   const [search, setSearch] = useState("");
@@ -168,10 +170,25 @@ export default function BacklogPage() {
   useBookChanges((change) => setBooks((current) => applyBookChange(current, change, "TBR")));
 
   useEffect(() => {
-    Promise.all([getBooks({ status: "TBR" }), getLists()])
-      .then(([b, l]) => { setBooks(b.books); setLists(l); setLoading(false); })
-      .catch(console.error);
-  }, []);
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([getBooks({ status: "TBR" }, signal), getLists(signal)])
+      .then(([bookResults, listResults]) => {
+        if (signal.aborted) return;
+        setBooks(bookResults.books);
+        setLists(listResults);
+        setLoadStatus("success");
+      })
+      .catch(() => {
+        if (!signal.aborted) setLoadStatus("error");
+      });
+    return () => controller.abort();
+  }, [loadAttempt]);
+
+  const retryLoad = () => {
+    setLoadStatus("loading");
+    setLoadAttempt((attempt) => attempt + 1);
+  };
 
   const listNames = lists.map((l) => l.name);
 
@@ -208,38 +225,15 @@ export default function BacklogPage() {
   const toggleChip = <T extends string>(val: T, arr: T[], setter: (v: T[]) => void) =>
     setter(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
 
-  if (loading) return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-4 py-3 md:px-6 md:py-4 border-b flex-shrink-0 space-y-2 bg-[hsl(var(--background))]">
-        <Skeleton className="h-7 w-20" />
-        <div className="flex gap-2">
-          <Skeleton className="h-8 flex-1" />
-          <Skeleton className="h-8 w-32" />
-          <Skeleton className="h-8 w-32" />
-        </div>
-      </div>
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-2">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} className="flex items-center gap-4 px-4 py-3 rounded-lg border">
-            <Skeleton className="h-12 w-8 rounded" />
-            <div className="flex-1 space-y-1.5">
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-3 w-32" />
-            </div>
-            <Skeleton className="h-3 w-16" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3 md:px-6 md:py-4 border-b flex-shrink-0 space-y-2 bg-[hsl(var(--background))]">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold font-[family-name:var(--font-serif)]">Backlog</h1>
-          <span className="text-sm text-[hsl(var(--muted-foreground))]">{filteredBooks.length} of {books.length}</span>
+          {loadStatus === "success" && (
+            <span className="text-sm text-[hsl(var(--muted-foreground))]">{filteredBooks.length} of {books.length}</span>
+          )}
           <div className="flex-1" />
           <Button
             size="sm"
@@ -358,11 +352,26 @@ export default function BacklogPage() {
       )}
 
       {/* Book list */}
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
-        {filteredBooks.length === 0 ? (
+      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6" aria-busy={loadStatus === "loading"}>
+        {loadStatus === "loading" ? (
+          <div className="space-y-2" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-center gap-4 px-4 py-3 rounded-lg border">
+                <Skeleton className="h-12 w-8 rounded" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-full max-w-48" />
+                  <Skeleton className="h-3 w-full max-w-32" />
+                </div>
+                <Skeleton className="h-3 w-16" />
+              </div>
+            ))}
+          </div>
+        ) : loadStatus === "error" ? (
+          <RequestError message="Could not load the backlog." onRetry={retryLoad} />
+        ) : filteredBooks.length === 0 ? (
           <div className="text-center py-12 text-[hsl(var(--muted-foreground))]">
-            <p className="text-lg font-medium">No books match your filters</p>
-            {activeFilterCount > 0 && (
+            <p className="text-lg font-medium">{books.length === 0 ? "Your backlog is empty" : "No books match your filters"}</p>
+            {books.length > 0 && (search || activeFilterCount > 0) && (
               <Button variant="ghost" size="sm" onClick={clearFilters} className="mt-3">Clear filters</Button>
             )}
           </div>
