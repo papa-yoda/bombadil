@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiError, createBook, askAiIntegration, getAiIntegrationStatus, searchOpenLibrary, uploadEbook } from "@/lib/api";
+import { ApiError, createBook, askAiIntegration, getAiIntegrationStatus, getEbookStorage, searchOpenLibrary, uploadEbook } from "@/lib/api";
 import { AiLookupCandidate, Book, ITEM_TYPES, ItemType, OpenLibraryResult, Status, STATUS_ORDER } from "@/lib/types";
 import { ImageIcon, Search, Sparkles, Upload } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +22,9 @@ import CoverSearchPanel from "./CoverSearchPanel";
 import { AuthorReviewDialog } from "./AuthorMatchReview";
 import { useAuthorReview } from "@/lib/useAuthorReview";
 
+const calibreFormats = [".epub", ".pdf", ".mobi", ".azw3", ".cbz", ".cbr", ".fb2"];
+const builtinFormats = [".epub"];
+
 interface Props {
   onClose: () => void;
   onAdded: (book: Book) => void;
@@ -36,8 +39,13 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
   const [preferredLookupMode, setLookupMode] = useState<"catalog" | "ai">("ai");
   const [aiEnabled, setAiEnabled] = useState(false);
   const lookupMode = aiEnabled ? preferredLookupMode : "catalog";
+  const [formats, setFormats] = useState<string[]>([]);
+  const [storageError, setStorageError] = useState(false);
   useEffect(() => {
     getAiIntegrationStatus().then(({ enabled }) => setAiEnabled(enabled)).catch(() => {});
+    getEbookStorage().then(({ backend, calibre_available }) => {
+      setFormats(backend === "builtin" ? builtinFormats : calibre_available ? calibreFormats : []);
+    }).catch(() => setStorageError(true));
   }, []);
   const [aiResults, setAiResults] = useState<AiLookupCandidate[] | null>(null);
   const [aiDraft, setAiDraft] = useState<AiLookupCandidate | null>(null);
@@ -45,6 +53,8 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
   const [canRetryLocally, setCanRetryLocally] = useState(false);
   const [form, setForm] = useState<Partial<Book>>({ status: "TBR", genres: [], lists: [] });
   const [ebookFile, setEbookFile] = useState<File | null>(null);
+  const [savedBook, setSavedBook] = useState<Book | null>(null);
+  const saveInProgress = useRef(false);
   const [saving, setSaving] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -118,28 +128,42 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
     setForm((f) => ({ ...f, [field]: value }));
 
   const save = async (preferred?: string | null) => {
-    if (!form.title?.trim() || authorReview.pending || saving) return;
-    if (authorReview.blocked && preferred === undefined) {
+    const title = form.title?.trim();
+    if (!title || saveInProgress.current) return;
+    if (!savedBook && authorReview.pending) return;
+    if (!savedBook && authorReview.blocked && preferred === undefined) {
       setReviewOpen(true);
       return;
     }
+    saveInProgress.current = true;
     setSaving(true);
     setSaveError(null);
+    let book = savedBook;
     try {
-      let book = await createBook({
-        ...form, title: form.title.trim(),
-        ...(preferred && authorReview.author && { author: preferred, author_variant: authorReview.author }),
-      });
+      if (!book) {
+        book = await createBook({
+          ...form, title,
+          ...(preferred && authorReview.author && { author: preferred, author_variant: authorReview.author }),
+        });
+        setSavedBook(book);
+      }
       if (ebookFile) {
         book = await uploadEbook(book.id, ebookFile);
       }
       onAdded(book);
       onClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Could not add the item.");
+      setSaveError(err instanceof Error ? err.message : book ? "Could not attach the eBook." : "Could not add the item.");
     } finally {
+      saveInProgress.current = false;
       setSaving(false);
     }
+  };
+
+  const close = () => {
+    if (saveInProgress.current) return;
+    if (savedBook) onAdded(savedBook);
+    onClose();
   };
 
   const enterManually = () => {
@@ -151,10 +175,10 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent onEscapeKeyDown={keepLabelPickerOpen} className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden p-0 gap-0">
         <DialogHeader className="px-6 py-4 border-b flex-shrink-0">
-          <DialogTitle>Add a reading item</DialogTitle>
+          <DialogTitle>{savedBook ? "Attach an eBook" : "Add a reading item"}</DialogTitle>
         </DialogHeader>
 
         {!selected ? (
@@ -211,7 +235,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                 {aiResults.map((candidate, index) => (
                   <li key={`${candidate.title}-${index}`}>
                     <button type="button" onClick={() => pickAi(candidate)} className="flex w-full gap-3 rounded-lg border p-3 text-left hover:bg-muted">
-                      <BookCover url={candidate.cover_url} title={candidate.title} size="sm" />
+                      <BookCover url={candidate.cover_url} title={candidate.title} author={candidate.author} size="sm" />
                       <span className="min-w-0">
                         <span className="block break-words font-medium">{candidate.title}</span>
                         <span className="block text-xs text-muted-foreground">
@@ -240,7 +264,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                     onClick={() => pick(r)}
                     className="w-full flex items-center gap-3 p-3 rounded-lg border hover:bg-[hsl(var(--muted))] hover:border-[hsl(var(--primary))] transition-colors text-left"
                   >
-                    <BookCover url={r.cover_url} title={r.title} size="sm" />
+                    <BookCover url={r.cover_url} title={r.title} author={r.author} size="sm" />
                     <div className="flex-1 min-w-0">
                       <div className="font-medium text-sm truncate">{r.title}</div>
                       {r.author && <div className="text-xs text-[hsl(var(--muted-foreground))]">{r.author}</div>}
@@ -255,106 +279,111 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {aiDraft && (
-              <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-                <p>{aiDraft.sources.length ? "Review the suggested metadata before adding this item." : "Unverified suggestion. Review the details before adding this item."}</p>
-                {aiDraft.sources.length > 0 && (
-                  <ul aria-label="Lookup sources" className="space-y-1">
-                    {aiDraft.sources.map((source) => (
-                      <li key={source.url}><a className="break-words underline underline-offset-2" href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>
-                    ))}
-                  </ul>
+            {!savedBook && (
+              <fieldset disabled={saving} className="space-y-4">
+                {aiDraft && (
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+                    <p>{aiDraft.sources.length ? "Review the suggested metadata before adding this item." : "Unverified suggestion. Review the details before adding this item."}</p>
+                    {aiDraft.sources.length > 0 && (
+                      <ul aria-label="Lookup sources" className="space-y-1">
+                        {aiDraft.sources.map((source) => (
+                          <li key={source.url}><a className="break-words underline underline-offset-2" href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
-            <div className="flex items-start gap-4">
-              <div className="flex flex-col items-center gap-1">
-                <BookCover url={form.cover_url ?? null} title={form.title ?? ""} size="md" />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="gap-1 text-xs h-6 px-2"
-                  onClick={() => setShowCoverSearch(!showCoverSearch)}
-                >
-                  <ImageIcon size={12} />
-                  Change
-                </Button>
-              </div>
-              <div className="flex-1 space-y-2">
-                <Input className="font-bold" value={form.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder="Title" />
-                <Input aria-label="Author" value={form.author ?? ""} onChange={(e) => {
-                  authorReview.start(e.target.value);
-                  set("author", e.target.value);
-                }} placeholder="Author" />
-              </div>
-            </div>
-            {showCoverSearch && (
-              <CoverSearchPanel
-                defaultQuery={`${form.title ?? ""} ${form.author ?? ""}`.trim()}
-                isbn={form.isbn ?? undefined}
-                onSelect={(url) => { set("cover_url", url); setShowCoverSearch(false); }}
-                onClose={() => setShowCoverSearch(false)}
-              />
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Type</Label>
-                <Select value={form.item_type ?? "none"} onValueChange={(value) => set("item_type", value === "none" ? null : value as ItemType)}>
-                  <SelectTrigger aria-label="Reading item type"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Unspecified</SelectItem>
-                    {ITEM_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="item-source-url">Source URL</Label>
-                <Input id="item-source-url" type="url" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Status</Label>
-                <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Pages</Label>
-                <Input type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Year</Label>
-                <Input type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>ISBN</Label>
-                <Input value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
-              </div>
-            </div>
-
-            {aiDraft && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="lookup-edition">Edition</Label>
-                  <Input id="lookup-edition" value={form.edition ?? ""} onChange={(event) => set("edition", event.target.value || null)} />
+                <div className="flex items-start gap-4">
+                  <div className="flex flex-col items-center gap-1">
+                    <BookCover url={form.cover_url ?? null} title={form.title ?? ""} author={form.author} size="md" />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1 text-xs h-6 px-2"
+                      onClick={() => setShowCoverSearch(!showCoverSearch)}
+                    >
+                      <ImageIcon size={12} />
+                      Change
+                    </Button>
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <Input className="font-bold" value={form.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder="Title" />
+                    <Input aria-label="Author" value={form.author ?? ""} onChange={(e) => {
+                      authorReview.start(e.target.value);
+                      set("author", e.target.value);
+                    }} placeholder="Author" />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="lookup-cover">Cover URL</Label>
-                  <Input id="lookup-cover" type="url" value={form.cover_url ?? ""} onChange={(event) => set("cover_url", event.target.value || null)} />
+                {showCoverSearch && (
+                  <CoverSearchPanel
+                    defaultQuery={`${form.title ?? ""} ${form.author ?? ""}`.trim()}
+                    isbn={form.isbn ?? undefined}
+                    onSelect={(url) => { set("cover_url", url); setShowCoverSearch(false); }}
+                    onClose={() => setShowCoverSearch(false)}
+                  />
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Type</Label>
+                    <Select value={form.item_type ?? "none"} onValueChange={(value) => set("item_type", value === "none" ? null : value as ItemType)}>
+                      <SelectTrigger aria-label="Reading item type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Unspecified</SelectItem>
+                        {ITEM_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="item-source-url">Source URL</Label>
+                    <Input id="item-source-url" type="url" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="add-book-destination">Destination</Label>
+                    <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
+                      <SelectTrigger id="add-book-destination">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s === "TBR" ? "Backlog (to read)" : s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Pages</Label>
+                    <Input type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Year</Label>
+                    <Input type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>ISBN</Label>
+                    <Input value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
+                  </div>
                 </div>
-              </div>
+
+                {aiDraft && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="lookup-edition">Edition</Label>
+                      <Input id="lookup-edition" value={form.edition ?? ""} onChange={(event) => set("edition", event.target.value || null)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="lookup-cover">Cover URL</Label>
+                      <Input id="lookup-cover" type="url" value={form.cover_url ?? ""} onChange={(event) => set("cover_url", event.target.value || null)} />
+                    </div>
+                  </div>
+                )}
+
+                <BookLabelPicker kind="genre" selected={form.genres ?? []} onChange={(value) => set("genres", value)} />
+                <BookLabelPicker kind="list" selected={form.lists ?? []} onChange={(value) => set("lists", value)} />
+
+              </fieldset>
             )}
-
-            <BookLabelPicker kind="genre" selected={form.genres ?? []} onChange={(value) => set("genres", value)} />
-            <BookLabelPicker kind="list" selected={form.lists ?? []} onChange={(value) => set("lists", value)} />
-
-            <div className="space-y-1.5">
+            {savedBook && <p className="text-sm">“{savedBook.title}” was added to your library.</p>}
+            <fieldset disabled={saving} className="space-y-1.5">
               <Label>eBook File (optional)</Label>
               <div className="flex items-center gap-2">
                 <Button
@@ -362,6 +391,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                   variant="outline"
                   size="sm"
                   className="gap-1"
+                  disabled={!formats.length}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload size={14} />
@@ -378,26 +408,41 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                   </Button>
                 )}
                 <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                  EPUB, PDF, MOBI, AZW3
+                  {storageError ? "Could not load eBook storage settings." : formats.map((ext) => ext.slice(1).toUpperCase()).join(", ")}
                 </span>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".epub,.pdf,.mobi,.azw3,.cbz,.cbr,.fb2"
-                  onChange={(e) => setEbookFile(e.target.files?.[0] ?? null)}
+                  accept={formats.join(",")}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (!formats.some((ext) => file.name.toLowerCase().endsWith(ext))) {
+                      e.target.value = "";
+                      setEbookFile(null);
+                      setSaveError("Choose a file in one of the supported formats.");
+                      return;
+                    }
+                    setSaveError(null);
+                    setEbookFile(file);
+                  }}
                   className="hidden"
                 />
               </div>
-            </div>
+            </fieldset>
           </div>
         )}
 
         {selected && (
           <DialogFooter className="px-6 py-4 border-t flex-shrink-0">
-            <Button variant="ghost" onClick={() => { setSelected(false); setSaveError(null); authorReview.start(null); }}>Back</Button>
+            {savedBook ? (
+              <Button variant="ghost" disabled={saving} onClick={close}>Done</Button>
+            ) : (
+              <Button variant="ghost" disabled={saving} onClick={() => { setSelected(false); setSaveError(null); authorReview.start(null); }}>Back</Button>
+            )}
             {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
-            <Button onClick={() => save()} disabled={saving || authorReview.pending || !form.title?.trim()}>
-              {saving ? "Adding…" : "Add item"}
+            <Button onClick={() => save()} disabled={saving || (savedBook ? !ebookFile : authorReview.pending || !form.title?.trim())}>
+              {savedBook ? (saving ? "Attaching…" : "Retry attachment") : (saving ? "Adding…" : "Add item")}
             </Button>
           </DialogFooter>
         )}

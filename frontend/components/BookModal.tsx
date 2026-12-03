@@ -3,13 +3,13 @@
 import { ApiError, deleteBook, deleteFormat, deleteStoredEbook, getAuthorCredit, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
 import { Book, Format, ITEM_TYPES, ItemType, Status, STATUS_ORDER } from "@/lib/types";
 import { Check, Download, ImageIcon, Link, Pause, Pencil, Play, RefreshCw, Tablet, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { DialogContent } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import BookCover from "./BookCover";
 import BookLabelPicker, { keepLabelPickerOpen } from "./BookLabelPicker";
@@ -27,6 +27,8 @@ const METADATA_FIELDS = [
   "edition", "cover_url", "goodreads_url", "genres", "item_type", "source_url",
 ] as const;
 
+const NUMBER_INPUT_STYLE = "[appearance:textfield] rounded-lg border-muted-foreground/60 bg-card text-card-foreground tabular-nums shadow-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+
 interface Props {
   book: Book;
   onClose: () => void;
@@ -38,6 +40,7 @@ interface Props {
 }
 
 export default function BookModal({ book, onClose, onUpdated, onImported, onDeleted, presentation = "sheet", restoreFocus }: Props) {
+  const titleInputId = useId();
   const [draft, setDraft] = useState<Partial<Book>>({});
   const [editingBook, setEditingBook] = useState(false);
   const [authorCredit, setAuthorCredit] = useState<AuthorCredit | null>(null);
@@ -253,8 +256,9 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     <Sheet open onOpenChange={(open) => { if (!open) requestClose(); }}>
       <Content
         className={isDialog
-          ? "flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-xl p-0"
-          : "max-w-lg w-full p-0"}
+          ? "flex h-[min(48rem,calc(100dvh-1.5rem))] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-xl border-0 p-0 sm:w-[calc(100%-3rem)]"
+          : "h-dvh w-full max-w-xl overflow-hidden border-l p-0 shadow-none"}
+        {...(isDialog ? { showCloseButton: false } : {})}
         aria-describedby={undefined}
         onEscapeKeyDown={keepLabelPickerOpen}
         onCloseAutoFocus={restoreFocus ? (event) => { event.preventDefault(); restoreFocus(); } : undefined}
@@ -266,71 +270,166 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
           onChange={handleUpload}
           className="hidden"
         />
-        <ScrollArea className="min-h-0 flex-1">
-          <fieldset disabled={saving} className="min-w-0 space-y-5 border-b p-6">
-            <div className="flex items-start gap-4 pr-5">
-              <BookCover url={form.cover_url ?? null} calibreCoverUrl={form.calibre_cover_url} title={form.title ?? ""} size="md" />
-              <div className="flex-1 min-w-0">
-                <SheetTitle className={editingBook ? "sr-only" : "break-words font-bold font-[family-name:var(--font-serif)]"}>
-                  {editingBook ? "Edit book" : book.title}
-                </SheetTitle>
-                {editingBook ? (
-                  <div className="space-y-2">
-                    <Input autoFocus aria-label="Title" value={form.title} onChange={(e) => set("title", e.target.value)} />
-                    <AuthorPicker value={form.author} onChange={(author, existing) => {
-                      setReviewingAuthors(false);
-                      authorMatch.start(existing || author === book.author ? null : author);
-                      set("author", author);
-                    }} />
-                    {relatedCredits && !reviewingAuthors && (
-                      <Button type="button" size="sm" variant="outline" disabled={authorMatch.pending} onClick={() => {
-                        if (authorMatch.blocked) setAuthorPrompt({ action: "bulk" });
-                        else setReviewingAuthors(true);
-                      }}>
-                        Apply to all {relatedCredits.books.length} books…
-                      </Button>
-                    )}
-                    {relatedCredits && reviewingAuthors && (
-                      <div className="space-y-2 rounded-md border p-3 text-sm">
-                        <p className="break-words">Change {relatedCredits.author} to {resolvedAuthor} on these books and remember the old spelling?</p>
-                        <ul className="max-h-32 list-disc overflow-y-auto pl-5">
-                          {relatedCredits.books.map((item) => <li key={item.id} className="break-words">{item.title}</li>)}
-                        </ul>
-                        <div className="flex flex-wrap gap-2">
-                          <Button type="button" size="sm" variant="ghost" onClick={() => setReviewingAuthors(false)}>Cancel review</Button>
-                          <Button type="button" size="sm" onClick={() => {
-                            if (relatedCredits.author) save(undefined, {
-                              author: relatedCredits.author, book_ids: relatedCredits.books.map((item) => item.id),
-                            });
-                          }}>Confirm and save</Button>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <fieldset disabled={saving} className="min-w-0 space-y-5 px-4 sm:px-6">
+            <header className="relative -mx-4 border-b bg-secondary/60 px-4 py-4 sm:-mx-6 sm:px-6 sm:py-5">
+              <SheetClose asChild>
+                <Button type="button" variant="outline" size="icon" aria-label="Close book" className="absolute right-3 top-3 size-9 rounded-full bg-card sm:right-4 sm:top-4">
+                  <X />
+                </Button>
+              </SheetClose>
+              <div className="flex gap-3 sm:gap-5">
+                <BookCover url={form.cover_url ?? null} calibreCoverUrl={form.calibre_cover_url} title={form.title ?? ""} author={form.author} size="md" className="mt-0.5 aspect-[2/3] h-auto w-18 self-start min-[375px]:w-20 sm:w-28" />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <SheetTitle className={editingBook ? "sr-only" : "text-balance pr-10 [overflow-wrap:anywhere] font-[family-name:var(--font-serif)] text-2xl font-semibold leading-[1.15] tracking-tight sm:text-3xl"}>
+                    {editingBook ? "Edit book" : book.title}
+                  </SheetTitle>
+                  {editingBook ? (
+                    <div className="space-y-2 pr-10">
+                      <Label htmlFor={titleInputId}>Title</Label>
+                      <Textarea
+                        autoFocus
+                        id={titleInputId}
+                        rows={2}
+                        className="max-h-40 min-h-9 resize-none [field-sizing:content] font-[family-name:var(--font-serif)] text-xl leading-tight"
+                        value={form.title}
+                        onChange={(e) => set("title", e.target.value.replace(/[\r\n]+/g, " "))}
+                      />
+                      <AuthorPicker value={form.author} onChange={(author, existing) => {
+                        setReviewingAuthors(false);
+                        authorMatch.start(existing || author === book.author ? null : author);
+                        set("author", author);
+                      }} />
+                      {relatedCredits && !reviewingAuthors && (
+                        <Button type="button" size="sm" variant="outline" disabled={authorMatch.pending} onClick={() => {
+                          if (authorMatch.blocked) setAuthorPrompt({ action: "bulk" });
+                          else setReviewingAuthors(true);
+                        }}>
+                          Apply to all {relatedCredits.books.length} books…
+                        </Button>
+                      )}
+                      {relatedCredits && reviewingAuthors && (
+                        <div className="space-y-2 rounded-md border p-3 text-sm">
+                          <p className="break-words">Change {relatedCredits.author} to {resolvedAuthor} on these books and remember the old spelling?</p>
+                          <ul className="max-h-32 list-disc overflow-y-auto pl-5">
+                            {relatedCredits.books.map((item) => <li key={item.id} className="break-words">{item.title}</li>)}
+                          </ul>
+                          <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setReviewingAuthors(false)}>Cancel review</Button>
+                            <Button type="button" size="sm" onClick={() => {
+                              if (relatedCredits.author) save(undefined, {
+                                author: relatedCredits.author, book_ids: relatedCredits.books.map((item) => item.id),
+                              });
+                            }}>Confirm and save</Button>
+                          </div>
                         </div>
+                      )}
+                    </div>
+                  ) : (
+                    book.author && <p className="mt-2 text-pretty [overflow-wrap:anywhere] text-sm leading-5 text-muted-foreground">{book.author}</p>
+                  )}
+                  <div className="mt-1.5">
+                    <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={18} />
+                  </div>
+                  <div role="group" aria-label="Reading progress" className="mt-auto space-y-1.5 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <div className="flex max-w-full flex-wrap items-center gap-1">
+                        <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
+                          <SelectTrigger className="w-auto shrink-0 gap-1.5 px-2.5" aria-label="Reading status">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        {!editingBook && (
+                          <div className="flex items-center">
+                            {book.status === "Reading" && (
+                              <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy || authorMatch.pending}>
+                                <Pause />
+                              </Button>
+                            )}
+                            {book.status === "Paused" && (
+                              <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Resume reading" title="Resume reading" onClick={() => save("Reading")} disabled={syncBusy || authorMatch.pending}>
+                                <Play />
+                              </Button>
+                            )}
+                            {book.status !== "Finished" && (
+                              <Button type="button" size="sm" variant="ghost" className="h-9 shrink-0 px-1.5" aria-label="Mark finished" onClick={() => save("Finished")} disabled={syncBusy || authorMatch.pending}>
+                                Finish
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {(manualProgress || progressValue != null) && (
+                        <div className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+                          {totalPages && <span>Page</span>}
+                          {manualProgress ? (
+                            <Input
+                              type="number"
+                              aria-label={progressLabel}
+                              min={0}
+                              max={totalPages ?? 100}
+                              step={1}
+                              disabled={syncBusy}
+                              className={`${NUMBER_INPUT_STYLE} w-14 px-1.5`}
+                              value={progressValue ?? ""}
+                              placeholder="—"
+                              onChange={(event) => {
+                                const value = event.currentTarget.valueAsNumber;
+                                const maximum = totalPages ?? 100;
+                                const amount = Number.isFinite(value)
+                                  ? Math.max(0, Math.min(maximum, Math.round(value)))
+                                  : null;
+                                if (totalPages) set("current_page", amount);
+                                set("progress", amount == null ? null : amount / maximum);
+                              }}
+                            />
+                          ) : (
+                            <span className="font-medium text-foreground">{progressValue}</span>
+                          )}
+                          <span>{totalPages ? `of ${totalPages}` : "%"}</span>
+                        </div>
+                      )}
+                    </div>
+                    {progressPercent != null && (
+                      <div
+                        role="progressbar"
+                        aria-label="Reading progress"
+                        aria-valuenow={progressPercent}
+                        className="h-0.5 overflow-hidden rounded-full bg-border"
+                      >
+                        <div
+                          className="h-full rounded-full bg-progress motion-safe:transition-[width]"
+                          style={{ width: `${progressPercent}%` }}
+                        />
                       </div>
                     )}
                   </div>
-                ) : (
-                  book.author && <p className="mt-1 break-words text-sm text-[hsl(var(--muted-foreground))]">{book.author}</p>
-                )}
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={18} />
-                  {!editingBook && (
-                    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { setSaved(false); setEditingBook(true); }}>
-                      <Pencil size={14} />
-                      Edit book
-                    </Button>
-                  )}
                 </div>
               </div>
-            </div>
-            <section className="space-y-4" aria-labelledby="book-details-heading">
-              <h3 id="book-details-heading" className="text-sm font-semibold">Book details</h3>
+            </header>
+
+            <section className="space-y-3" aria-labelledby="book-details-heading">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="book-details-heading" className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">Book details</h3>
+                {!editingBook && (
+                  <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => { setSaved(false); setEditingBook(true); }}>
+                    <Pencil size={14} />
+                    Edit book
+                  </Button>
+                )}
+              </div>
               {editingBook ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <Field label="Pages">
-                      <Input aria-label="Pages" type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
+                      <Input aria-label="Pages" type="number" className={NUMBER_INPUT_STYLE} value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
                     </Field>
                     <Field label="Year">
-                      <Input aria-label="Publication year" type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
+                      <Input aria-label="Publication year" type="number" className={NUMBER_INPUT_STYLE} value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
                     </Field>
                   </div>
                   <Field label="Type">
@@ -371,7 +470,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
 
                   <Field label="Cover URL">
                     <div className="flex gap-2">
-                      <Input aria-label="Cover URL" className="text-xs flex-1" value={form.cover_url ?? ""} onChange={(e) => set("cover_url", e.target.value || null)} />
+                      <Input aria-label="Cover URL" className="min-w-0 flex-1" value={form.cover_url ?? ""} onChange={(e) => set("cover_url", e.target.value || null)} />
                       <Button
                         type="button"
                         variant="outline"
@@ -394,13 +493,13 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                   </Field>
 
                   <Field label="Goodreads URL">
-                    <Input aria-label="Goodreads URL" className="text-xs" value={form.goodreads_url ?? ""} onChange={(e) => set("goodreads_url", e.target.value || null)} />
+                    <Input aria-label="Goodreads URL" value={form.goodreads_url ?? ""} onChange={(e) => set("goodreads_url", e.target.value || null)} />
                   </Field>
 
                   <BookLabelPicker kind="genre" selected={form.genres} onChange={(value) => set("genres", value)} />
                 </div>
               ) : (
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums sm:grid-cols-3">
                   <BookDetail label="Type" value={book.item_type} />
                   <BookDetail label="Source" value={book.source_url && /^https?:\/\//i.test(book.source_url) && (
                     <a href={book.source_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open source</a>
@@ -411,6 +510,8 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                   <BookDetail label="ISBN" value={book.isbn} />
                   <BookDetail label="Edition / Translation" value={book.edition} />
                   <BookDetail label="Genres" value={book.genres.join(", ")} />
+                  <BookDetail label="Started" value={book.date_started} />
+                  <BookDetail label="Finished" value={book.date_finished} />
                   <BookDetail label="Goodreads" value={book.goodreads_url && /^https?:\/\//i.test(book.goodreads_url) && (
                     <a href={book.goodreads_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">View on Goodreads</a>
                   )} />
@@ -418,168 +519,89 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
               )}
 
               {book.ebook_library_available && (editingBook || ebookFormats.length > 0) && (
-                <Field label="eBook File">
-                  {ebookFormats.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {ebookFormats.map((fmt) => (
-                        editingBook && deletingFormat === fmt ? (
-                          <div key={fmt} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-md border border-[hsl(var(--destructive))]">
-                            <span className="text-[hsl(var(--destructive))]">Delete {fmt}?</span>
-                            <button
-                              className="text-[hsl(var(--destructive))] font-medium hover:underline"
-                              disabled={removingFormat || uploading}
-                              onClick={() => handleDeleteFormat(fmt)}
-                            >{removingFormat ? "Removing…" : "Yes"}</button>
-                            <button
-                              className="text-[hsl(var(--muted-foreground))] hover:underline"
-                              disabled={removingFormat}
-                              onClick={() => setDeletingFormat(null)}
-                            >No</button>
-                          </div>
-                        ) : (
-                          <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
-                            <a
-                              href={builtinStorage ? getStoredEbookUrl(book.id) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
-                            >
-                              <Download size={14} />
-                              {fmt}
-                            </a>
-                            {editingBook && <button
-                              onClick={() => setDeletingFormat(fmt)}
-                              className="px-1.5 py-1.5 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))] hover:bg-[hsl(var(--muted))] transition-colors border-l"
-                              title={`Delete ${fmt}`}
-                            >
-                              <X size={12} />
-                            </button>}
-                          </div>
-                        )
-                      ))}
-                      {editingBook && (
-                        <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
+                <div className="border-t pt-4">
+                  <Field label="eBook File">
+                    {ebookFormats.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {ebookFormats.map((fmt) => (
+                          editingBook && deletingFormat === fmt ? (
+                            <div key={fmt} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-md border border-[hsl(var(--destructive))]">
+                              <span className="text-[hsl(var(--destructive))]">Delete {fmt}?</span>
+                              <button
+                                className="text-[hsl(var(--destructive))] font-medium hover:underline"
+                                disabled={removingFormat || uploading}
+                                onClick={() => handleDeleteFormat(fmt)}
+                              >{removingFormat ? "Removing…" : "Yes"}</button>
+                              <button
+                                className="text-[hsl(var(--muted-foreground))] hover:underline"
+                                disabled={removingFormat}
+                                onClick={() => setDeletingFormat(null)}
+                              >No</button>
+                            </div>
+                          ) : (
+                            <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
+                              <a
+                                href={builtinStorage ? getStoredEbookUrl(book.id) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
+                              >
+                                <Download size={14} />
+                                {fmt}
+                              </a>
+                              {editingBook && <button
+                                onClick={() => setDeletingFormat(fmt)}
+                                className="px-1.5 py-1.5 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))] hover:bg-[hsl(var(--muted))] transition-colors border-l"
+                                title={`Delete ${fmt}`}
+                              >
+                                <X size={12} />
+                              </button>}
+                            </div>
+                          )
+                        ))}
+                        {editingBook && (
+                          <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
+                            <Upload size={14} />
+                            {uploading ? "Uploading…" : builtinStorage ? "Replace EPUB" : "Add format"}
+                          </Button>
+                        )}
+                      </div>
+                    ) : editingBook ? (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="gap-1"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploading || removingFormat}
+                        >
                           <Upload size={14} />
-                          {uploading ? "Uploading…" : builtinStorage ? "Replace EPUB" : "Add format"}
+                          {uploading ? "Uploading..." : "Upload eBook"}
                         </Button>
-                      )}
-                    </div>
-                  ) : editingBook ? (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="gap-1"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={uploading || removingFormat}
-                      >
-                        <Upload size={14} />
-                        {uploading ? "Uploading..." : "Upload eBook"}
-                      </Button>
-                      <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                        {builtinStorage ? "EPUB" : "EPUB, PDF, MOBI, AZW3"}
-                      </span>
-                    </div>
-                  ) : null}
-                  {editingBook && (
-                    <p className="text-xs text-[hsl(var(--muted-foreground))]">File changes take effect immediately.</p>
-                  )}
-                  {builtinStorage && book.stored_ebook && <SendToKOReader bookId={book.id} />}
-                  {uploadError && (
-                    <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
-                  )}
-                </Field>
+                        <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                          {builtinStorage ? "EPUB" : "EPUB, PDF, MOBI, AZW3"}
+                        </span>
+                      </div>
+                    ) : null}
+                    {editingBook && (
+                      <p className="text-xs text-[hsl(var(--muted-foreground))]">File changes take effect immediately.</p>
+                    )}
+                    {builtinStorage && book.stored_ebook && <SendToKOReader bookId={book.id} />}
+                    {uploadError && (
+                      <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
+                    )}
+                  </Field>
+                </div>
               )}
             </section>
           </fieldset>
 
-          <fieldset disabled={saving} className="min-w-0 space-y-5 p-6">
-            <Field label="Status">
-              <div className="flex items-center gap-1">
-                <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
-                  <SelectTrigger className="min-w-0 flex-1" aria-label="Reading status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                {!editingBook && (
-                  <>
-                    {book.status === "Reading" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy || authorMatch.pending}>
-                        <Pause />
-                      </Button>
-                    )}
-                    {book.status === "Paused" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Resume reading" title="Resume reading" onClick={() => save("Reading")} disabled={syncBusy || authorMatch.pending}>
-                        <Play />
-                      </Button>
-                    )}
-                    {book.status !== "Finished" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Mark finished" title="Mark finished" onClick={() => save("Finished")} disabled={syncBusy || authorMatch.pending}>
-                        <Check />
-                      </Button>
-                    )}
-                  </>
-                )}
-              </div>
-            </Field>
+          <fieldset disabled={saving} className="min-w-0 space-y-6 px-4 py-5 sm:px-6">
+            <BookLabelPicker kind="list" selected={form.lists} onChange={(value) => set("lists", value)} />
 
-            <section className="space-y-3" aria-labelledby="reading-progress-heading">
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 id="reading-progress-heading" className="text-sm font-semibold">Reading progress</h3>
-                {linkedDocs !== null && (
-                  <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                    {manualProgress ? "Manual" : "Automated"}
-                  </span>
-                )}
-              </div>
-              <div className="space-y-2">
-                <div
-                  role="progressbar"
-                  aria-labelledby="reading-progress-heading"
-                  aria-valuenow={progressPercent ?? undefined}
-                  className="h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]"
-                >
-                  <div
-                    className="h-full rounded-full bg-amber-500 transition-all motion-reduce:transition-none"
-                    style={{ width: `${progressPercent ?? 0}%` }}
-                  />
-                </div>
-                <div className="flex min-h-8 items-center gap-2 text-sm tabular-nums">
-                  {totalPages && <span>Page</span>}
-                  {manualProgress ? (
-                    <Input
-                      type="number"
-                      aria-label={progressLabel}
-                      min={0}
-                      max={totalPages ?? 100}
-                      step={1}
-                      disabled={syncBusy}
-                      className="h-8 w-20"
-                      value={progressValue ?? ""}
-                      placeholder="—"
-                      onChange={(event) => {
-                        const value = event.currentTarget.valueAsNumber;
-                        const maximum = totalPages ?? 100;
-                        const amount = Number.isFinite(value)
-                          ? Math.max(0, Math.min(maximum, Math.round(value)))
-                          : null;
-                        if (totalPages) set("current_page", amount);
-                        set("progress", amount == null ? null : amount / maximum);
-                      }}
-                    />
-                  ) : (
-                    <span>{progressValue ?? "—"}</span>
-                  )}
-                  <span>{totalPages ? `of ${totalPages}` : "%"}</span>
-                </div>
-              </div>
-              <dl className="grid grid-cols-2 gap-4 text-sm">
-                <BookDetail label="Started" value={book.date_started ?? "—"} />
-                <BookDetail label="Finished" value={book.date_finished ?? "—"} />
-              </dl>
+            <BookHighlights key={book.id} bookId={book.id} title={book.title} author={book.author} />
 
+            <section className="space-y-3 border-t pt-5" aria-labelledby="book-sync-heading">
+              <h3 id="book-sync-heading" className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">KOReader sync</h3>
               {linkedDocs && linkedDocs.length > 0 ? (
                 <div className="space-y-2">
                   {linkedDocs.map((doc) => (
@@ -611,7 +633,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
               ) : null}
               {linkedDocs?.length === 0 && (
                 <>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     {unlinkedDocs.length > 0 && (
                       <Select value="" disabled={syncBusy} onValueChange={async (docHash) => {
                         setLinking(true);
@@ -625,7 +647,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           setLinking(false);
                         }
                       }}>
-                        <SelectTrigger className="min-w-0 flex-1 text-xs" aria-label="Link a KOReader document">
+                        <SelectTrigger className="w-auto min-w-36 flex-1 text-xs" aria-label="Link a KOReader document">
                           <div className="flex items-center gap-1">
                             <Link size={12} />
                             <span>{linking ? "Linking…" : `Link document (${unlinkedDocs.length})`}</span>
@@ -653,10 +675,8 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
-                      className="shrink-0"
-                      aria-label={reindexing ? "Matching existing syncs" : "Match existing syncs"}
-                      title="Match existing syncs"
+                      size="sm"
+                      className="shrink-0 gap-1.5"
                       disabled={syncBusy}
                       onClick={async () => {
                         setReindexing(true);
@@ -672,6 +692,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                       }}
                     >
                       <RefreshCw className={reindexing ? "motion-safe:animate-spin" : ""} />
+                      {reindexing ? "Matching…" : "Match existing syncs"}
                     </Button>
                   </div>
                   {unlinkedDocs.some((doc) => !doc.title && !doc.filename) && (
@@ -688,19 +709,15 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
             </section>
 
             <SimilarBooks key={book.id} bookId={book.id} onImported={onImported} />
-
-            <BookLabelPicker kind="list" selected={form.lists} onChange={(value) => set("lists", value)} />
-
-            <BookHighlights key={book.id} bookId={book.id} title={book.title} author={book.author} />
           </fieldset>
-        </ScrollArea>
+        </div>
 
         {/* Footer */}
-        <div className="p-6 border-t flex flex-wrap gap-3 justify-between items-center flex-shrink-0 bg-[hsl(var(--background))]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
           <div className="min-w-0">
             {editingBook && (confirmDelete ? (
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-[hsl(var(--destructive))] whitespace-nowrap">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-destructive">
                   {!builtinStorage && book.ebook_library_available && book.calibre_id ? "Remove from library + Calibre?" : "Delete this book?"}
                 </span>
                 <Button variant="destructive" size="sm" onClick={handleDelete} disabled={saving || uploading || removingFormat}>Yes</Button>
@@ -724,7 +741,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
               {editingBook ? "Cancel edit" : "Close"}
             </Button>
             <Button onClick={() => save()} disabled={saving || authorMatch.pending || !hasChanges || uploading || removingFormat || syncBusy} className="gap-1.5">
-              {saved ? <><Check size={16} /> Saved</> : saving ? "Saving…" : "Save changes"}
+              {saved ? <span role="status" className="inline-flex items-center gap-1.5"><Check size={16} /> Saved</span> : saving ? "Saving…" : "Save changes"}
             </Button>
           </div>
         </div>
@@ -746,8 +763,8 @@ function BookDetail({ label, value }: { label: string; value: React.ReactNode })
   if (value == null || value === "" || value === false) return null;
   return (
     <div>
-      <dt className="text-xs text-[hsl(var(--muted-foreground))]">{label}</dt>
-      <dd className="mt-0.5 break-words">{value}</dd>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }

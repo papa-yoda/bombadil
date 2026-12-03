@@ -2,6 +2,7 @@
 
 import { applyBookChange, useBookChanges } from "@/lib/bookChanges";
 import BookCover from "@/components/BookCover";
+import BookProgress from "@/components/BookProgress";
 import BookModal from "@/components/BookModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -99,10 +100,10 @@ function BookRow({ book, onClick }: { book: Book; onClick: () => void }) {
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }}
       className="flex items-center gap-4 px-4 py-3 hover:bg-[hsl(var(--muted))] active:scale-[0.99] cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} size="sm" />
+      <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} author={book.author} size="sm" />
       <div className="flex-1 min-w-0">
-        <p className="font-medium text-sm truncate">{book.title}</p>
-        {book.author && <p className="text-xs text-[hsl(var(--muted-foreground))] truncate">{book.author}</p>}
+        <p className="line-clamp-2 break-words font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</p>
+        {book.author && <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>}
         <div className="flex flex-wrap gap-1 mt-1">
           {book.genres.map((g) => (
             <Badge key={g} variant="secondary" className="text-[10px] px-1.5 py-0">{g}</Badge>
@@ -111,11 +112,12 @@ function BookRow({ book, onClick }: { book: Book; onClick: () => void }) {
             <Badge key={l} variant="outline" className="text-[10px] px-1.5 py-0">{l}</Badge>
           ))}
         </div>
+        <BookProgress book={book} />
       </div>
-      <div className="flex-shrink-0 text-right space-y-0.5">
-        {book.year_published && <p className="text-xs text-[hsl(var(--muted-foreground))]/60">{book.year_published}</p>}
-        {book.pages && <p className="text-xs text-[hsl(var(--muted-foreground))]/60">{book.pages.toLocaleString()} pp</p>}
-        {book.format && <p className="text-xs text-[hsl(var(--muted-foreground))]/60">{book.format}</p>}
+      <div className="flex-shrink-0 text-right tabular-nums space-y-0.5">
+        {book.year_published && <p className="text-xs text-muted-foreground">{book.year_published}</p>}
+        {book.pages && <p className="text-xs text-muted-foreground">{book.pages.toLocaleString()} pp</p>}
+        {book.format && <p className="text-xs text-muted-foreground">{book.format}</p>}
       </div>
     </div>
   );
@@ -124,22 +126,23 @@ function BookRow({ book, onClick }: { book: Book; onClick: () => void }) {
 function GroupSection({ label, books, onClick }: { label: string; books: Book[]; onClick: (b: Book) => void }) {
   const [open, setOpen] = useState(true);
   return (
-    <div className="rounded-lg border bg-[hsl(var(--card))] overflow-hidden">
+    <section aria-label={label || "Backlog books"} className="border-t border-border">
       {label && (
         <button
+          aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="w-full flex items-center gap-2 px-4 py-3 bg-[hsl(var(--muted))] border-b hover:bg-[hsl(var(--muted))]/80 transition-colors text-left"
+          className="w-full flex items-center gap-2 px-4 py-3 border-b hover:bg-accent transition-colors text-left"
         >
-          <span className="font-semibold text-sm">{label}</span>
-          <Badge variant="secondary" className="ml-1">{books.length}</Badge>
+          <span className="font-[family-name:var(--font-serif)] text-xl font-semibold">{label}</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{books.length}</span>
         </button>
       )}
       {open && (
-        <div className="divide-y divide-[hsl(var(--muted))]">
+        <div className="divide-y divide-border">
           {books.map((b) => <BookRow key={b.id} book={b} onClick={() => onClick(b)} />)}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -256,15 +259,15 @@ export default function BacklogPage() {
             </Button>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <Input
-            className="flex-1 min-w-0 h-8"
+            className="col-span-2 h-9 min-w-0 flex-1"
             placeholder="Search…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortBy)}>
-            <SelectTrigger className="h-8 w-auto min-w-[130px]">
+            <SelectTrigger className="h-9 w-full min-w-0 sm:w-auto sm:min-w-[130px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -274,7 +277,7 @@ export default function BacklogPage() {
             </SelectContent>
           </Select>
           <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupBy)}>
-            <SelectTrigger className="h-8 w-auto min-w-[130px]">
+            <SelectTrigger className="h-9 w-full min-w-0 sm:w-auto sm:min-w-[130px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -355,7 +358,7 @@ export default function BacklogPage() {
       )}
 
       {/* Book list */}
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-4">
+      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
         {filteredBooks.length === 0 ? (
           <div className="text-center py-12 text-[hsl(var(--muted-foreground))]">
             <p className="text-lg font-medium">No books match your filters</p>

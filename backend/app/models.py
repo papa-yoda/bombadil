@@ -75,10 +75,12 @@ class BookUpdate(BaseModel):
     lists: Optional[list[str]] = None
     author_review: AuthorCreditReview | None = None
     author_variant: str | None = None
+    up_next_position: int | None = Field(None, ge=0, strict=True)
 
 
 class StatusUpdate(BaseModel):
     status: Status
+    up_next_position: int | None = Field(None, ge=0, strict=True)
 
 
 class StoredEbook(BaseModel):

@@ -84,7 +84,7 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
                 openBook(books[active] ?? books[0]);
               }
             }} />
-          <div hidden={!expanded} className="absolute inset-x-0 top-full z-50 mt-2 max-h-[50dvh] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
+          <div hidden={!expanded} className="absolute inset-x-0 top-full z-50 mt-2 max-h-[50dvh] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
             <ul id={`${id}-results`} role="listbox" aria-label="Matching books">
               {books.map((book, index) => (
                 <li key={book.id} role="presentation">
@@ -92,8 +92,8 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
                     tabIndex={-1} aria-selected={index === active}
                     className="block w-full rounded-sm px-3 py-2 text-left text-sm hover:bg-accent aria-selected:bg-accent"
                     onMouseEnter={() => setActive(index)} onClick={() => openBook(book)}>
-                    <span className="block break-words font-medium">{book.title}</span>
-                    <span className="block break-words text-xs text-muted-foreground">
+                    <span className="block line-clamp-2 break-words font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</span>
+                    <span className="mt-0.5 block break-words text-[13px] text-muted-foreground">
                       {[book.author, book.status].filter(Boolean).join(" · ")}
                     </span>
                   </button>

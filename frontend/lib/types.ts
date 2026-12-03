@@ -96,7 +96,7 @@ export type Resolution = "day" | "week" | "month";
 export type TimeRange = "current_year" | "previous_year" | "trailing_1y" | "all";
 
 export const STATUS_ORDER: Status[] = ["TBR", "Up Next", "Reading", "Paused", "Finished", "DNF"];
-export const BOARD_STATUSES: Status[] = ["Paused", "Up Next", "Reading", "Finished"];
+export const BOARD_STATUSES = ["Reading", "Up Next", "Paused", "Finished"] as const;
 
 export const STATUS_COLORS: Record<Status, string> = {
   "TBR": "bg-slate-100 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
@@ -106,16 +106,6 @@ export const STATUS_COLORS: Record<Status, string> = {
   "Finished": "bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300 border-green-200 dark:border-green-700",
   "DNF": "bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-700",
 };
-
-export const STATUS_COLUMN_COLORS: Record<Status, string> = {
-  "TBR": "bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700",
-  "Up Next": "bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800",
-  "Reading": "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800",
-  "Paused": "bg-violet-50 dark:bg-violet-950/40 border-violet-200 dark:border-violet-800",
-  "Finished": "bg-green-50 dark:bg-green-950/40 border-green-200 dark:border-green-800",
-  "DNF": "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800",
-};
-
 
 export interface HighlightInput {
   quote: string;

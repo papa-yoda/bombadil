@@ -7,11 +7,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import BookCover from "@/components/BookCover";
+import BookProgress from "@/components/BookProgress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 
 export default function ListsPage() {
@@ -126,19 +126,19 @@ export default function ListsPage() {
             <p className="text-[hsl(var(--muted-foreground))] text-sm text-center py-8">No lists yet. Create one above.</p>
           )}
 
-          <Accordion type="multiple" className="space-y-2">
+          <Accordion type="multiple" className="mt-6 border-t">
             {[...lists].sort((a, b) => a.name.localeCompare(b.name)).map((list) => {
               const listBooks = booksForList(list.name);
               return (
                 <AccordionItem
                   key={list.id}
                   value={String(list.id)}
-                  className="bg-[hsl(var(--card))] rounded-xl border overflow-hidden"
+                  className="border-b"
                 >
                   <div className="flex items-center gap-1 pr-2 [&>h3]:min-w-0 [&>h3]:flex-1">
                     <AccordionTrigger className="gap-2 px-4 py-3 text-left hover:no-underline">
-                      <span className="min-w-0 flex-1 break-words font-medium">{list.name}</span>
-                      <Badge variant="secondary" className="text-xs">{listBooks.length}</Badge>
+                      <span className="min-w-0 flex-1 break-words font-[family-name:var(--font-serif)] text-xl font-semibold">{list.name}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{listBooks.length}</span>
                     </AccordionTrigger>
                     <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Rename ${list.name}`}
                       onClick={() => {
@@ -154,16 +154,17 @@ export default function ListsPage() {
                     </Button>
                   </div>
                   <AccordionContent className="pb-0">
-                    <div className="border-t divide-y divide-[hsl(var(--muted))]">
+                    <div className="border-t divide-y divide-border">
                       {listBooks.length === 0 ? (
                         <p className="px-4 py-3 text-sm text-[hsl(var(--muted-foreground))]">No books in this list yet.</p>
                       ) : (
                         listBooks.map((book) => (
-                          <div key={book.id} className="flex items-center gap-3 px-4 py-2">
-                            <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} size="sm" />
-                            <div>
-                              <p className="text-sm font-medium">{book.title}</p>
-                              {book.author && <p className="text-xs text-[hsl(var(--muted-foreground))]">{book.author}</p>}
+                          <div key={book.id} className="flex items-center gap-2 px-4 py-3">
+                            <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} author={book.author} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 break-words font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</p>
+                              {book.author && <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>}
+                              <BookProgress book={book} />
                             </div>
                           </div>
                         ))

@@ -85,10 +85,10 @@ export const createBook = (data: Partial<Book> & { author_variant?: string }) =>
 export const updateBook = (id: number, data: Partial<Book> & { author_review?: AuthorCreditReview; author_variant?: string }) =>
   request<Book>(`/api/books/${id}`, { method: "PATCH", body: JSON.stringify(data) });
 
-export const updateBookStatus = (id: number, status: Status) =>
+export const updateBookStatus = (id: number, status: Status, upNextPosition?: number) =>
   request<Book>(`/api/books/${id}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, up_next_position: upNextPosition }),
   });
 
 export const deleteBook = (id: number) =>
