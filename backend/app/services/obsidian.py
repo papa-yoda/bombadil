@@ -12,6 +12,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock
+from typing import Literal
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field
 
@@ -23,8 +25,11 @@ SECTION = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r
 MARKERS = re.compile(r"^(?:" + re.escape(START) + "|" + re.escape(END) + r")\r?$", re.M)
 EXPORT_SECTION = re.compile(
     r"^# [^\r\n]+\r?\n\r?\nBy [^\r\n]+\r?\n\r?\n"
-    r"(?P<highlights>(?:> “[^\r\n]*”\r?\n(?:> \t— [^\r\n]+\r?\n)?"
-    r"(?:>\r?\n)?(?:> - Note: [^\r\n]*\r?\n)?(?:> - Source: [^\r\n]*\r?\n)?\r?\n)*)",
+    r"(?P<highlights>(?:(?:> “[^\r\n]*”\r?\n(?:> \t— [^\r\n]+\r?\n)?"
+    r"(?:>\r?\n)?(?:> - Note: [^\r\n]*\r?\n)?(?:> - Source: [^\r\n]*\r?\n)?"
+    r"\r?\n(?:\^[a-zA-Z0-9-]+\r?\n\r?\n)?)"
+    r"|(?:- “[^\r\n]*\r?\n  id:: [0-9a-f-]{36}\r?\n"
+    r"(?:  - Note: [^\r\n]*\r?\n)?(?:  - Source: [^\r\n]*\r?\n)?\r?\n))*)",
     re.M,
 )
 
@@ -48,6 +53,8 @@ BOOK_METADATA_FIELDS = frozenset({"author", "title"})
 class ExportSettings(BaseModel):
     enabled: bool = False
     automated: bool = True
+    add_stable_id: bool = False
+    stable_id_format: Literal["obsidian", "logseq"] = "obsidian"
     root_folder: str = Field(default="", max_length=4096)
 
 
@@ -107,11 +114,12 @@ def render_header(book: sqlite3.Row) -> str:
     return f"# {title}\n\nBy {author}\n\n"
 
 
-def render(rows: list[sqlite3.Row]) -> str:
+def render(rows: list[sqlite3.Row], block_format: str | None, namespace: UUID | None) -> str:
     lines = []
     for row in rows:
-        lines.append(f'> “{markdown_line(row["quote"])}”')
+        quote = f'“{markdown_line(row["quote"])}”'
         location = (row["location"] or "").strip()
+        citation = ""
         if location:
             chapter, separator, page = location.rpartition(" · Page ")
             if separator:
@@ -120,19 +128,35 @@ def render(rows: list[sqlite3.Row]) -> str:
                 citation = markdown_line(location)
             else:
                 citation = f"*{markdown_line(location)}*"
-            lines.append(f"> \t— {citation}")
-        if row["note"]:
-            lines.append(">")
-            lines.append(f"> - Note: {markdown_line(row['note'])}")
-        if row["source_url"]:
-            if not row["note"]:
+        if namespace is not None:
+            suffix = f" — {citation}" if citation else ""
+            lines.append(f"- {quote}{suffix}")
+            block_id = uuid5(namespace, f'highlight-{row["id"]}')
+            lines.append(f"  id:: {block_id}")
+            for field, label in (("note", "Note"), ("source_url", "Source")):
+                if row[field]:
+                    lines.append(f"  - {label}: {markdown_line(row[field])}")
+        else:
+            lines.append(f"> {quote}")
+            if citation:
+                lines.append(f"> \t— {citation}")
+            if row["note"] or row["source_url"]:
                 lines.append(">")
-            lines.append(f"> - Source: {markdown_line(row['source_url'])}")
+            for field, label in (("note", "Note"), ("source_url", "Source")):
+                if row[field]:
+                    lines.append(f"> - {label}: {markdown_line(row[field])}")
+            if block_format == "obsidian":
+                lines.extend(["", f'^highlight-{row["id"]}'])
         lines.append("")
     return render_header(rows[0]) + "\n".join([*lines, ""])
 
 
 def build_notes(conn: sqlite3.Connection, *, save_paths: bool = False) -> dict[str, str]:
+    config = settings(conn)
+    block_format = config.stable_id_format if config.add_stable_id else None
+    namespace = None
+    if block_format == "logseq":
+        namespace = UUID(conn.execute("SELECT namespace FROM obsidian_block_namespace WHERE id = 1").fetchone()[0])
     groups = defaultdict(list)
     for row in conn.execute("""
         SELECT b.id AS book, b.title, b.author, h.id, h.quote, h.note, h.location, h.source_url
@@ -159,7 +183,7 @@ def build_notes(conn: sqlite3.Connection, *, save_paths: bool = False) -> dict[s
             if save_paths:
                 conn.execute("INSERT INTO obsidian_book_paths (book_id, path) VALUES (?, ?)",
                              (book, paths[book]))
-        notes[paths[book]] = render(rows)
+        notes[paths[book]] = render(rows, block_format, namespace)
     return notes
 
 

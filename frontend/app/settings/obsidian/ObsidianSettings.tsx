@@ -14,6 +14,8 @@ type Config = {
   enabled: boolean;
   root_folder: string;
   automated: boolean;
+  add_stable_id: boolean;
+  stable_id_format: "obsidian" | "logseq";
 };
 type SyncState = { config: Config; synced_at: string | null; errors: string[] };
 
@@ -183,6 +185,38 @@ export default function ObsidianSettings() {
         setValidationError("");
         setConfig({ ...config, root_folder });
       }} />
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium">Add stable ID</span>
+          <FeatureSwitch label="Add stable ID" checked={config.add_stable_id} disabled={busy}
+            onChange={add_stable_id => setConfig({ ...config, add_stable_id })} />
+        </div>
+        {config.add_stable_id && <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-medium">
+          Block ID format
+          <select className="rounded-md border border-input bg-background px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring"
+            value={config.stable_id_format} disabled={busy}
+            onChange={event => setConfig({
+              ...config, stable_id_format: event.target.value === "logseq" ? "logseq" : "obsidian",
+            })}>
+            <option value="obsidian">Obsidian</option>
+            <option value="logseq">Logseq</option>
+          </select>
+        </label>}
+        <div role="status">
+          {saved?.config.add_stable_id && (!config.add_stable_id ||
+            config.stable_id_format !== saved.config.stable_id_format) ? (
+            <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm">
+              <strong>{config.add_stable_id ? "Changing block ID format" : "Removing block IDs"}</strong>
+              <span className="block">On the next sync, existing {saved.config.stable_id_format === "logseq"
+                ? "Logseq block references and embeds" : "Obsidian block links and embeds"} may stop working.</span>
+            </p>
+          ) : config.add_stable_id && config.stable_id_format === "obsidian" && !saved?.config.add_stable_id ? (
+            <p className="text-sm text-muted-foreground">
+              If you already linked to highlights, update those links and embeds to use Bombadil’s IDs after syncing.
+            </p>
+          ) : null}
+        </div>
+      </div>
       <SettingsAccordion id="obsidian-sync" title="Sync">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium">Automated</span>
