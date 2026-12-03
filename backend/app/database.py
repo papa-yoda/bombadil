@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 DB_PATH = os.environ.get("DATABASE_PATH", str(Path(__file__).parent.parent / "reading_tracker.db"))
 SCHEMA_PATH = Path(__file__).parent.parent / "schema.sql"
+DEFAULT_AI_MODEL = "gemma4:e4b"
 
 
 def get_db():
@@ -23,9 +24,9 @@ def get_db():
         conn.close()
 
 
-def init_db() -> None:
+def init_db(db_path: str | Path | None = None) -> None:
     schema = SCHEMA_PATH.read_text()
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH if db_path is None else db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(schema)
 
@@ -113,8 +114,6 @@ def init_db() -> None:
     if "enabled" not in ai_columns:
         conn.execute("ALTER TABLE ai_lookup_settings ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1))")
 
-    from app.services.ai_lookup import DEFAULT_MODEL
-
     # Seed the local provider on first use, or repair a legacy reference to it.
     # An existing settings row with no default can represent deliberate removal.
     seeded = conn.execute(
@@ -123,7 +122,7 @@ def init_db() -> None:
                   COALESCE((SELECT model FROM ai_lookup_settings WHERE id = 1), ?)
            WHERE NOT EXISTS (SELECT 1 FROM ai_providers)
              AND NOT EXISTS (SELECT 1 FROM ai_lookup_settings WHERE active_provider_id IS NULL)""",
-        (DEFAULT_MODEL,),
+        (DEFAULT_AI_MODEL,),
     )
     conn.execute("""
         INSERT OR IGNORE INTO ai_lookup_settings (id, model, active_provider_id, enabled)

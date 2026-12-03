@@ -16,7 +16,6 @@ from app.models import ItemType
 from app.services import google_books, open_library
 from app.services.ai_adapters import ProviderConnection, json_request, request_vendor
 
-DEFAULT_MODEL = "gemma4:e4b"
 GENRES = (
     "Fiction", "Non-Fiction", "Fantasy", "Science Fiction", "Literary Fiction",
     "Mystery", "Thriller", "Romance", "Historical Fiction", "Horror", "Biography",

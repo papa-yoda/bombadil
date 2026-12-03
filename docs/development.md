@@ -22,6 +22,23 @@ Open http://localhost:3000. The empty `NEXT_PUBLIC_API_URL` sends browser reques
 
 Use `npm run lint` in `frontend` to check TypeScript and React lint rules. For Calibre features that invoke its CLI, install Calibre or use the backend Docker image.
 
+## Reset to a sample library
+
+Stop the backend if it is running. From `backend/`, reset the sample database using Python 3.11 or later:
+
+```sh
+python reset_dev_db.py
+```
+
+Activate the backend virtual environment to start the app with the sample database:
+
+```sh
+. .venv/bin/activate
+DATABASE_PATH=data/dev/reading_tracker.db uvicorn app.main:app --reload
+```
+
+Open the frontend as usual to see fictional books, a custom list, highlights, and recent reading activity. Each reset replaces the disposable database at `backend/data/dev/reading_tracker.db` and discards edits made there.
+
 ## Author review in API imports
 
 Use `GET /api/books/author-matches?author=…` to preview local matches for a credit. Create or update a book with the chosen spelling in `author` and the incoming spelling in `author_variant` to save the alias with the book. To keep the original credit, send `author` alone.
