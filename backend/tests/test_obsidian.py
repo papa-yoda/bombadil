@@ -36,6 +36,46 @@ class ObsidianTest(unittest.TestCase):
             ):
                 yield client, vault
 
+    def test_stable_ids_survive_format_changes_and_resync(self):
+        with tempfile.TemporaryDirectory() as directory, closing(sqlite3.connect(":memory:")) as conn:
+            vault = Path(directory)
+            conn.row_factory = sqlite3.Row
+            conn.executescript(database.SCHEMA_PATH.read_text())
+            conn.execute("INSERT INTO books (title, author) VALUES ('Book', 'Author')")
+            conn.execute(
+                "INSERT INTO highlights (book_id, quote, source) VALUES (1, 'First', 'manual'), (1, 'Second', 'manual')"
+            )
+            config = obsidian.ExportSettings(enabled=True, root_folder=directory)
+            conn.execute("INSERT INTO obsidian_settings (id, config) VALUES (1, ?)", (config.model_dump_json(),))
+            with patch.dict("os.environ", {"BOMBADIL_OBSIDIAN_VAULT": directory}):
+                self.check_stable_export_formats(conn, vault, config)
+
+    def check_stable_export_formats(self, conn, vault, config):
+        obsidian.reconcile(conn)
+        note = vault / "Author/Book.md"
+        note.write_text(note.read_text().replace("First”\n\n", "First”\n\n^old-id\n\n") + "Personal text.\n")
+        previous = {}
+        for block_format in ("obsidian", "logseq", None, "logseq", "obsidian"):
+            config.add_stable_id = block_format is not None
+            config.stable_id_format = block_format or "obsidian"
+            conn.execute("UPDATE obsidian_settings SET config = ?", (config.model_dump_json(),))
+            obsidian.reconcile(conn)
+            self.assertEqual(json.loads(conn.execute("SELECT errors FROM obsidian_settings").fetchone()[0]), [])
+            content = note.read_text()
+            self.assertEqual(content.count("“First”"), 1)
+            self.assertEqual(content.count("“Second”"), 1)
+            self.assertTrue(content.endswith("Personal text.\n"))
+            self.assertNotIn("^old-id", content)
+            self.assertEqual(content.count("  id:: "), 2 if block_format == "logseq" else 0)
+            self.assertEqual(content.count("^highlight-"), 2 if block_format == "obsidian" else 0)
+            if block_format == "obsidian":
+                self.assertIn("\n\n^highlight-1\n\n", content)
+            if block_format in previous:
+                self.assertEqual(content, previous[block_format])
+            previous[block_format] = content
+            obsidian.reconcile(conn)
+            self.assertEqual(note.read_text(), content)
+
     def test_book_metadata_keeps_path_and_reader_manifest(self):
         with self.export_client() as (client, vault):
             book = client.post("/api/books", json={"title": "Original", "author": "Old Author"}).raise_for_status().json()
@@ -150,10 +190,11 @@ class ObsidianTest(unittest.TestCase):
 
             settings = "/api/obsidian/settings"
             config = client.get(settings).raise_for_status().json()["config"]
-            self.assertEqual(config, {"enabled": True, "automated": False, "root_folder": str(source.parent)})
+            migrated_config = {"enabled": True, "automated": False, "root_folder": str(source.parent)}
+            self.assertEqual(config, {**migrated_config, "add_stable_id": False, "stable_id_format": "obsidian"})
             with closing(database.get_db()) as connections:
                 stored = obsidian.stored_config(next(connections))
-                self.assertEqual(stored, {**config, "synced_folder": str(source.parent)})
+                self.assertEqual(stored, {**migrated_config, "synced_folder": str(source.parent)})
 
             target = source.parent / "Author/Second book.md"
             target.parent.mkdir()

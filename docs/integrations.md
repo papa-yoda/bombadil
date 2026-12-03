@@ -47,7 +47,9 @@ In **Settings → Highlight Export → Markdown files**, set **Export folder** t
 
 Bombadil writes one note per book at `Author/Book Title.md`. Highlights appear as Markdown blockquotes with the chapter and page when available. Personal annotations and source URLs appear below the quote.
 
-The next sync updates existing exports to the blockquote format and removes the old section comments, generated highlight headings, and Logseq block IDs. Links to the old headings and Logseq block references lose their targets.
+Enable **Add stable ID** to reference individual highlights. Choose **Obsidian** for blockquote embeds such as `![[Book Title#^highlight-42]]`, or **Logseq** for list blocks with UUIDs that you can reference with `((uuid))`. The next sync applies your choice. Changing formats or turning IDs off can break existing block links and embeds. If Obsidian previously assigned an ID to a highlight, update the link to use Bombadil’s ID after syncing.
+
+When upgrading an older export, sync replaces legacy section comments and generated highlight headings. Existing Logseq UUIDs are available when you select Logseq and the original export namespace is still in the database.
 
 **Automated** is on by default. Editing the book title or author updates the note contents while preserving the assigned path. Deleting a highlight or book removes its exported content. Personal text outside the managed section stays at its original path. Turn **Automated** off and use **Sync now** to apply changes manually.
 
