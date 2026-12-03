@@ -96,7 +96,7 @@ class ObsidianTest(unittest.TestCase):
             highlights_url = f"/api/books/{book['id']}/highlights"
             quotes = ("First quote", "Second quote")
             for quote in quotes:
-                client.post(f"/api/books/{book}/highlights", json={"quote": quote}).raise_for_status()
+                client.post(highlights_url, json={"quote": quote}).raise_for_status()
             settings_url = "/api/obsidian/settings"
             client.put(settings_url, json={
                 "enabled": True, "automated": False, "root_folder": str(vault),
