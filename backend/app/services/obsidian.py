@@ -96,7 +96,6 @@ def render(rows: list[sqlite3.Row], namespace: UUID) -> str:
             citation += f", {markdown_line(row['location'])}"
         quote = markdown_line(row["quote"])
         lines.extend([
-            f"## highlight-{highlight_id}", "",
             f"- “{quote}” — {citation}",
             f"  id:: {block_id}",
         ])

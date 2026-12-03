@@ -72,7 +72,6 @@ class ObsidianTest(unittest.TestCase):
             self.eventually(lambda: "# Revised" in note.read_text())
             content = note.read_text()
             self.assertIn("By New Author", content)
-            self.assertIn(f"## highlight-{highlight_id}\n", content)
             self.assertIn(
                 f"- “A quote on two lines” — New Author, *Revised*, Chapter 3 · Page 57\n  id:: {block_id}\n",
                 content,
@@ -89,7 +88,6 @@ class ObsidianTest(unittest.TestCase):
 
             client.put(highlight_url, json={"quote": "Edited quote", "note": None}).raise_for_status()
             self.eventually(lambda: "“Edited quote”" in note.read_text())
-            self.assertIn(f"## highlight-{highlight_id}\n", note.read_text())
             self.assertIn(f"- “Edited quote” — New Author, *Revised*\n  id:: {block_id}\n", note.read_text())
             client.delete(highlight_url).raise_for_status()
             self.eventually(lambda: obsidian.EMPTY_SECTION in note.read_text())
@@ -98,6 +96,37 @@ class ObsidianTest(unittest.TestCase):
             self.eventually(lambda: "“A new quote”" in note.read_text())
             self.assertNotIn(block_id, note.read_text())
             self.assertIn("Personal ending.", note.read_text())
+
+    def test_sync_removes_legacy_highlight_headings(self):
+        with self.export_client() as (client, vault):
+            book = client.post("/api/books", json={"title": "Novel", "author": "Author"}).raise_for_status().json()
+            highlights_url = f"/api/books/{book['id']}/highlights"
+            quotes = ("First quote", "Second quote")
+            highlight_ids = [
+                client.post(highlights_url, json={"quote": quote}).raise_for_status().json()["id"]
+                for quote in quotes
+            ]
+            settings_url = "/api/obsidian/settings"
+            client.put(settings_url, json={
+                "enabled": True, "automated": False, "root_folder": str(vault),
+            }).raise_for_status()
+            sync_url = f"{settings_url}/sync"
+            self.assertEqual(client.post(sync_url).raise_for_status().json()["errors"], [])
+
+            note = vault / "Author/Novel.md"
+            content = note.read_text()
+            blocks = re.findall(r"^(- .+)\n  id:: (\S+)$", content, re.M)
+            self.assertCountEqual([line for line, _ in blocks], [f"- “{quote}” — Author, *Novel*" for quote in quotes])
+            self.assertEqual(len({block_id for _, block_id in blocks}), 2)
+            self.assertNotIn("## highlight-", content)
+
+            legacy_content = content
+            for quote, highlight_id in zip(quotes, highlight_ids):
+                legacy_content = legacy_content.replace(f"- “{quote}”", f"## highlight-{highlight_id}\n\n- “{quote}”")
+            note.write_text(f"Personal introduction.\n{legacy_content}Personal ending.\n")
+
+            self.assertEqual(client.post(sync_url).raise_for_status().json()["errors"], [])
+            self.assertEqual(note.read_text(), f"Personal introduction.\n{content}Personal ending.\n")
 
     def test_bulk_enrichment_updates_note_in_place(self):
         with self.export_client() as (client, vault):
