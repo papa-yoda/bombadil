@@ -165,6 +165,11 @@ export interface AiLookupSettings {
   default_similar_prompt: string;
 }
 
+export interface AuthorMatch {
+  name: string;
+  remembered: boolean;
+}
+
 export interface AiLookupCandidate {
   title: string;
   author: string | null;
@@ -178,4 +183,5 @@ export interface AiLookupCandidate {
   genres: string[];
   sources: { title: string; url: string }[];
   reason?: string | null;
+  author_matches?: AuthorMatch[];
 }

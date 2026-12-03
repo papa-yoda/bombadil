@@ -34,7 +34,22 @@ class BookBase(BaseModel):
 
 
 class BookCreate(BookBase):
-    pass
+    author_variant: str | None = None
+
+
+class AuthorCreditReview(BaseModel):
+    author: str
+    book_ids: list[int] = Field(min_length=2)
+
+
+class AuthorChoice(BaseModel):
+    incoming: str
+    preferred: str | None
+
+
+class AuthorMatch(BaseModel):
+    name: str
+    remembered: bool = False
 
 
 class BookUpdate(BaseModel):
@@ -58,6 +73,8 @@ class BookUpdate(BaseModel):
     progress: Optional[float] = None
     genres: Optional[list[str]] = None
     lists: Optional[list[str]] = None
+    author_review: AuthorCreditReview | None = None
+    author_variant: str | None = None
 
 
 class StatusUpdate(BaseModel):
@@ -141,18 +158,22 @@ class BulkBookItem(BaseModel):
     source_url: Optional[str] = None
     lists: list[str] = []
     status: Optional[Status] = None
+    author_choice: AuthorChoice | None = None
 
 
 class BulkAddRequest(BaseModel):
     books: list[BulkBookItem]
+    review_authors: bool = False
 
 
 class BulkBookResult(BaseModel):
     title: str
-    action: Literal["created", "updated", "failed"]
+    action: Literal["created", "updated", "failed", "needs_author_review"]
     book_id: Optional[int] = None
     enriched: bool = False
     error: Optional[str] = None
+    incoming_author: str | None = None
+    author_matches: list[AuthorMatch] | None = None
 
 
 class BulkAddResponse(BaseModel):
@@ -160,6 +181,7 @@ class BulkAddResponse(BaseModel):
     created: int
     updated: int
     failed: int
+    needs_author_review: int = 0
 
 
 class KoSyncUserCreate(BaseModel):

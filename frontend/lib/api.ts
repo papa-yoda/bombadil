@@ -1,6 +1,7 @@
 import {
   AiLookupCandidate,
   AiLookupSettings,
+  AuthorMatch,
   Book,
   AiCapabilities,
   AiProvider,
@@ -56,12 +57,32 @@ export const getBooks = (params?: { status?: string; search?: string; limit?: nu
 
 export const getGenres = () => request<string[]>("/api/books/genres");
 
+export const getAuthors = () => request<string[]>("/api/books/authors");
+
+export const getAuthorMatches = (author: string, signal?: AbortSignal) =>
+  request<AuthorMatch[]>(`/api/books/author-matches?${new URLSearchParams({ author })}`, { signal });
+
+export interface AuthorCredit {
+  author: string | null;
+  books: { id: number; title: string }[];
+}
+
+export interface AuthorCreditReview {
+  author: string;
+  book_ids: number[];
+}
+
+export const getAuthorCredit = (id: number) => request<AuthorCredit>(`/api/books/${id}/author-credit`);
+
+export const forgetAuthorAlias = (author: string, preferred: string) =>
+  request<AuthorMatch[]>(`/api/books/author-alias?${new URLSearchParams({ author, preferred })}`, { method: "DELETE" });
+
 export const getBook = (id: number) => request<Book>(`/api/books/${id}`);
 
-export const createBook = (data: Partial<Book>) =>
+export const createBook = (data: Partial<Book> & { author_variant?: string }) =>
   request<Book>("/api/books", { method: "POST", body: JSON.stringify(data) });
 
-export const updateBook = (id: number, data: Partial<Book>) =>
+export const updateBook = (id: number, data: Partial<Book> & { author_review?: AuthorCreditReview; author_variant?: string }) =>
   request<Book>(`/api/books/${id}`, { method: "PATCH", body: JSON.stringify(data) });
 
 export const updateBookStatus = (id: number, status: Status) =>
@@ -87,24 +108,28 @@ export interface BulkBookItem {
   source_url?: string;
   lists?: string[];
   status?: Status;
+  author_choice?: { incoming: string; preferred: string | null };
 }
 export interface BulkBookResult {
   title: string;
-  action: "created" | "updated" | "failed";
+  action: "created" | "updated" | "failed" | "needs_author_review";
   book_id?: number;
   enriched: boolean;
   error?: string;
+  incoming_author?: string | null;
+  author_matches?: AuthorMatch[] | null;
 }
 export interface BulkAddResponse {
   results: BulkBookResult[];
   created: number;
   updated: number;
   failed: number;
+  needs_author_review?: number;
 }
-export const bulkAddBooks = (books: BulkBookItem[]) =>
+export const bulkAddBooks = (books: BulkBookItem[], reviewAuthors = false) =>
   request<BulkAddResponse>("/api/books/bulk", {
     method: "POST",
-    body: JSON.stringify({ books }),
+    body: JSON.stringify({ books, review_authors: reviewAuthors }),
   });
 
 // Search
@@ -255,7 +280,7 @@ export const findSimilarBooks = (bookId: number) =>
     method: "POST", body: JSON.stringify({ book_id: bookId }),
   });
 
-export const importRecommendation = (candidate: AiLookupCandidate) =>
+export const importRecommendation = (candidate: AiLookupCandidate & { author_variant?: string }) =>
   request<{ book: Book; already_added: boolean }>("/api/ai/import-recommendation", {
     method: "POST", body: JSON.stringify(candidate),
   });

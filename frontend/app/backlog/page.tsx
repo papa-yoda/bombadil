@@ -374,12 +374,8 @@ export default function BacklogPage() {
         <BookModal
           book={selectedBook}
           onClose={() => setSelectedBook(null)}
-          onUpdated={(updated) => {
-            if (updated.status !== "TBR") {
-              setBooks((bs) => bs.filter((b) => b.id !== updated.id));
-            } else {
-              setBooks((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
-            }
+          onUpdated={(updated, relatedBookIds) => {
+            setBooks((bs) => applyBookChange(bs, { book: updated, relatedBookIds }, "TBR"));
             setSelectedBook((current) => current?.id === updated.id ? updated : current);
           }}
           onImported={(imported) => {

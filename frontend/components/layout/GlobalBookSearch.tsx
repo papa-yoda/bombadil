@@ -111,7 +111,7 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
       {selected && (
         <BookModal key={selected.id} book={selected} presentation="dialog"
           onClose={() => setSelected(null)} restoreFocus={() => input.current?.focus()}
-          onUpdated={(book) => { setSelected(book); publishBookChange({ book }); }}
+          onUpdated={(book, relatedBookIds) => { setSelected(book); publishBookChange({ book, relatedBookIds }); }}
           onImported={(book) => publishBookChange({ book })}
           onDeleted={(deletedId) => publishBookChange({ deletedId })}
         />

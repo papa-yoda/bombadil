@@ -19,6 +19,8 @@ import {
 import BookCover from "./BookCover";
 import BookLabelPicker, { keepLabelPickerOpen } from "./BookLabelPicker";
 import CoverSearchPanel from "./CoverSearchPanel";
+import { AuthorReviewDialog } from "./AuthorMatchReview";
+import { useAuthorReview } from "@/lib/useAuthorReview";
 
 interface Props {
   onClose: () => void;
@@ -44,9 +46,11 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
   const [form, setForm] = useState<Partial<Book>>({ status: "TBR", genres: [], lists: [] });
   const [ebookFile, setEbookFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showCoverSearch, setShowCoverSearch] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const authorReview = useAuthorReview();
 
   const search = async (localOnly = false) => {
     if (!query.trim() || searching) return;
@@ -74,6 +78,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
 
   const pickAi = (candidate: AiLookupCandidate) => {
     setAiDraft(candidate);
+    authorReview.start(candidate.author);
     setSelected(true);
     setForm({
       title: candidate.title,
@@ -93,6 +98,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
 
   const pick = (r: OpenLibraryResult) => {
     setAiDraft(null);
+    authorReview.start(r.author);
     setSelected(true);
     setForm({
       title: r.title,
@@ -111,12 +117,19 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
   const set = (field: keyof Book, value: unknown) =>
     setForm((f) => ({ ...f, [field]: value }));
 
-  const save = async () => {
-    if (!form.title?.trim()) return;
+  const save = async (preferred?: string | null) => {
+    if (!form.title?.trim() || authorReview.pending || saving) return;
+    if (authorReview.blocked && preferred === undefined) {
+      setReviewOpen(true);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
-      let book = await createBook({ ...form, title: form.title.trim() });
+      let book = await createBook({
+        ...form, title: form.title.trim(),
+        ...(preferred && authorReview.author && { author: preferred, author_variant: authorReview.author }),
+      });
       if (ebookFile) {
         book = await uploadEbook(book.id, ebookFile);
       }
@@ -131,6 +144,7 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
 
   const enterManually = () => {
     setAiDraft(null);
+    authorReview.start(null);
     setSelected(true);
     const link = /^https?:\/\//i.test(query.trim());
     setForm({ title: link ? "" : query, source_url: link ? query.trim() : null, genres: [], lists: [], status: "TBR" });
@@ -269,7 +283,10 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
               </div>
               <div className="flex-1 space-y-2">
                 <Input className="font-bold" value={form.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder="Title" />
-                <Input value={form.author ?? ""} onChange={(e) => set("author", e.target.value)} placeholder="Author" />
+                <Input aria-label="Author" value={form.author ?? ""} onChange={(e) => {
+                  authorReview.start(e.target.value);
+                  set("author", e.target.value);
+                }} placeholder="Author" />
               </div>
             </div>
             {showCoverSearch && (
@@ -377,13 +394,17 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
 
         {selected && (
           <DialogFooter className="px-6 py-4 border-t flex-shrink-0">
-            <Button variant="ghost" onClick={() => { setSelected(false); setSaveError(null); }}>Back</Button>
+            <Button variant="ghost" onClick={() => { setSelected(false); setSaveError(null); authorReview.start(null); }}>Back</Button>
             {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
-            <Button onClick={save} disabled={saving || !form.title?.trim()}>
+            <Button onClick={() => save()} disabled={saving || authorReview.pending || !form.title?.trim()}>
               {saving ? "Adding…" : "Add item"}
             </Button>
           </DialogFooter>
         )}
+        {reviewOpen && <AuthorReviewDialog review={authorReview} onClose={() => setReviewOpen(false)} onChoose={(preferred) => {
+          setReviewOpen(false);
+          save(preferred);
+        }} />}
       </DialogContent>
     </Dialog>
   );

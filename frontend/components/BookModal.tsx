@@ -1,6 +1,6 @@
 "use client";
 
-import { deleteBook, deleteFormat, deleteStoredEbook, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook } from "@/lib/api";
+import { ApiError, deleteBook, deleteFormat, deleteStoredEbook, getAuthorCredit, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
 import { Book, Format, ITEM_TYPES, ItemType, Status, STATUS_ORDER } from "@/lib/types";
 import { Check, Download, ImageIcon, Link, Pause, Pencil, Play, RefreshCw, Tablet, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +18,9 @@ import RatingStars from "./RatingStars";
 import SendToKOReader from "@/components/SendToKOReader";
 import BookHighlights from "./BookHighlights";
 import SimilarBooks from "./SimilarBooks";
+import AuthorPicker from "./AuthorPicker";
+import { AuthorReviewDialog } from "./AuthorMatchReview";
+import { useAuthorReview } from "@/lib/useAuthorReview";
 
 const METADATA_FIELDS = [
   "title", "author", "pages", "year_published", "format", "isbn",
@@ -27,7 +30,7 @@ const METADATA_FIELDS = [
 interface Props {
   book: Book;
   onClose: () => void;
-  onUpdated: (book: Book) => void;
+  onUpdated: (book: Book, relatedBookIds?: number[]) => void;
   onImported: (book: Book) => void;
   onDeleted: (id: number) => void;
   presentation?: "sheet" | "dialog";
@@ -37,6 +40,9 @@ interface Props {
 export default function BookModal({ book, onClose, onUpdated, onImported, onDeleted, presentation = "sheet", restoreFocus }: Props) {
   const [draft, setDraft] = useState<Partial<Book>>({});
   const [editingBook, setEditingBook] = useState(false);
+  const [authorCredit, setAuthorCredit] = useState<AuthorCredit | null>(null);
+  const [reviewingAuthors, setReviewingAuthors] = useState(false);
+  const [authorPrompt, setAuthorPrompt] = useState<{ action: "bulk" } | { action: "save"; status?: Status } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -53,6 +59,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const [unlinking, setUnlinking] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const authorMatch = useAuthorReview();
   const form = { ...book, ...draft };
   const builtinStorage = book.ebook_storage === "builtin";
   const ebookFormats = builtinStorage ? (book.stored_ebook ? ["EPUB"] : []) : book.calibre_formats;
@@ -71,11 +78,22 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     : Math.round(Math.max(0, Math.min(1, trackedProgress)) * 100);
   const progressValue = totalPages ? currentPage : progressPercent;
   const progressLabel = totalPages ? "Current page" : "Reading progress percentage";
+  const resolvedAuthor = authorMatch.selection?.author ?? form.author;
+  const relatedCredits = resolvedAuthor && resolvedAuthor !== book.author && authorCredit?.author === book.author
+    && authorCredit.books.length > 1 ? authorCredit : null;
 
   useEffect(() => {
     getDocumentsForBook(book.id).then(setLinkedDocs).catch(() => setSyncError("Could not load KOReader documents."));
     getUnlinkedDocuments().then(setUnlinkedDocs).catch(() => setSyncError("Could not load KOReader documents."));
   }, [book.id]);
+
+  useEffect(() => {
+    if (!editingBook || !book.author) return;
+    let active = true;
+    getAuthorCredit(book.id).then((credit) => { if (active) setAuthorCredit(credit); })
+      .catch(() => { if (active) setAuthorCredit(null); });
+    return () => { active = false; };
+  }, [editingBook, book.id, book.author]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -148,6 +166,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
       return next;
     });
     setEditingBook(false);
+    authorMatch.start(null);
+    setReviewingAuthors(false);
+    setAuthorPrompt(null);
+    setAuthorCredit(null);
     setShowCoverSearch(false);
     setUploadError(null);
     setDeletingFormat(null);
@@ -161,16 +183,29 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     cancelBookEdit();
   }
 
-  const save = async (status?: Status) => {
+  const save = async (status?: Status, authorReview?: AuthorCreditReview, preferred?: string | null) => {
+    if (authorMatch.pending || saving) return;
+    if (authorMatch.blocked && preferred === undefined) {
+      setAuthorPrompt({ action: "save", status });
+      return;
+    }
+    const selection = preferred === undefined ? authorMatch.selection :
+      preferred && authorMatch.author ? { author: preferred, author_variant: authorMatch.author } : undefined;
     setSaving(true);
     setSaveError(null);
     try {
-      const updated = await updateBook(book.id, status ? { ...draft, status } : draft);
-      onUpdated(updated);
+      const updated = await updateBook(book.id, {
+        ...draft, ...(status && { status }), ...selection, author_review: authorReview,
+      });
+      onUpdated(updated, authorReview?.book_ids);
       setDraft({});
       cancelBookEdit();
       setSaved(true);
     } catch (err) {
+      if (authorReview && err instanceof ApiError && err.status === 409) {
+        setReviewingAuthors(false);
+        setAuthorCredit(await getAuthorCredit(book.id).catch(() => null));
+      }
       setSaveError(err instanceof Error ? err.message : "Could not save changes.");
     } finally {
       setSaving(false);
@@ -242,7 +277,35 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 {editingBook ? (
                   <div className="space-y-2">
                     <Input autoFocus aria-label="Title" value={form.title} onChange={(e) => set("title", e.target.value)} />
-                    <Input aria-label="Author" value={form.author ?? ""} onChange={(e) => set("author", e.target.value || null)} placeholder="Author" />
+                    <AuthorPicker value={form.author} onChange={(author, existing) => {
+                      setReviewingAuthors(false);
+                      authorMatch.start(existing || author === book.author ? null : author);
+                      set("author", author);
+                    }} />
+                    {relatedCredits && !reviewingAuthors && (
+                      <Button type="button" size="sm" variant="outline" disabled={authorMatch.pending} onClick={() => {
+                        if (authorMatch.blocked) setAuthorPrompt({ action: "bulk" });
+                        else setReviewingAuthors(true);
+                      }}>
+                        Apply to all {relatedCredits.books.length} books…
+                      </Button>
+                    )}
+                    {relatedCredits && reviewingAuthors && (
+                      <div className="space-y-2 rounded-md border p-3 text-sm">
+                        <p className="break-words">Change {relatedCredits.author} to {resolvedAuthor} on these books and remember the old spelling?</p>
+                        <ul className="max-h-32 list-disc overflow-y-auto pl-5">
+                          {relatedCredits.books.map((item) => <li key={item.id} className="break-words">{item.title}</li>)}
+                        </ul>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setReviewingAuthors(false)}>Cancel review</Button>
+                          <Button type="button" size="sm" onClick={() => {
+                            if (relatedCredits.author) save(undefined, {
+                              author: relatedCredits.author, book_ids: relatedCredits.books.map((item) => item.id),
+                            });
+                          }}>Confirm and save</Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   book.author && <p className="mt-1 break-words text-sm text-[hsl(var(--muted-foreground))]">{book.author}</p>
@@ -443,17 +506,17 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 {!editingBook && (
                   <>
                     {book.status === "Reading" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy}>
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy || authorMatch.pending}>
                         <Pause />
                       </Button>
                     )}
                     {book.status === "Paused" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Resume reading" title="Resume reading" onClick={() => save("Reading")} disabled={syncBusy}>
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Resume reading" title="Resume reading" onClick={() => save("Reading")} disabled={syncBusy || authorMatch.pending}>
                         <Play />
                       </Button>
                     )}
                     {book.status !== "Finished" && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Mark finished" title="Mark finished" onClick={() => save("Finished")} disabled={syncBusy}>
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Mark finished" title="Mark finished" onClick={() => save("Finished")} disabled={syncBusy || authorMatch.pending}>
                         <Check />
                       </Button>
                     )}
@@ -660,11 +723,20 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
             <Button variant="ghost" onClick={editingBook ? requestCancelEdit : requestClose} disabled={saving || uploading || removingFormat}>
               {editingBook ? "Cancel edit" : "Close"}
             </Button>
-            <Button onClick={() => save()} disabled={saving || !hasChanges || uploading || removingFormat || syncBusy} className="gap-1.5">
+            <Button onClick={() => save()} disabled={saving || authorMatch.pending || !hasChanges || uploading || removingFormat || syncBusy} className="gap-1.5">
               {saved ? <><Check size={16} /> Saved</> : saving ? "Saving…" : "Save changes"}
             </Button>
           </div>
         </div>
+        {authorPrompt && <AuthorReviewDialog review={authorMatch} onClose={() => setAuthorPrompt(null)} onChoose={(preferred) => {
+          setAuthorPrompt(null);
+          if (authorPrompt.action === "bulk") {
+            authorMatch.choose(preferred);
+            setReviewingAuthors((preferred ?? form.author) !== book.author);
+          } else {
+            save(authorPrompt.status, undefined, preferred);
+          }
+        }} />}
       </Content>
     </Sheet>
   );

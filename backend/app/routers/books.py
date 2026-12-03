@@ -9,10 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.database import get_db
 from app.models import (
-    BookCreate, BookResponse, BookUpdate, BulkAddRequest, BulkAddResponse,
+    AuthorMatch, BookCreate, BookResponse, BookUpdate, BulkAddRequest, BulkAddResponse,
     BulkBookResult, StatusUpdate,
 )
 from app.reading_log import log_reading_progress
+from app.services import author_names, obsidian
 from app.services.list_names import get_or_create_list
 from app.services.calibre_service import calibre_available, get_book_formats, remove_from_calibre, sync_metadata_to_calibre
 from app.services.ebook_storage import StorageBackend, discard_file, ebook_path, storage_backend, stored_ebook
@@ -164,14 +165,54 @@ def list_genres(conn: sqlite3.Connection = Depends(get_db)):
     return [row["name"] for row in conn.execute("SELECT name FROM genres ORDER BY name COLLATE NOCASE")]
 
 
+@router.get("/authors", response_model=list[str])
+def list_authors(conn: sqlite3.Connection = Depends(get_db)):
+    return author_names.credits(conn)
+
+
+@router.get("/author-matches", response_model=list[AuthorMatch])
+def match_author(author: str, conn: sqlite3.Connection = Depends(get_db)):
+    return author_names.matches(conn, author)
+
+
+@router.delete("/author-alias", response_model=list[AuthorMatch])
+def forget_author_alias(author: str, preferred: str, conn: sqlite3.Connection = Depends(get_db)):
+    author_names.forget(conn, author, preferred)
+    conn.commit()
+    return author_names.matches(conn, author)
+
+
+def _credited_books(conn: sqlite3.Connection, author: str) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT id, title FROM books WHERE author = ? ORDER BY title COLLATE NOCASE, id", (author,)
+    )]
+
+
+@router.get("/{book_id}/author-credit")
+def get_author_credit(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
+    book = conn.execute("SELECT author FROM books WHERE id = ?", (book_id,)).fetchone()
+    if book is None:
+        raise HTTPException(404, "Book not found")
+    author = book["author"]
+    return {"author": author, "books": _credited_books(conn, author) if author and author.strip() else []}
+
+
 @router.get("/{book_id}", response_model=BookResponse)
 @integration_operation
 def get_book(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
     return _fetch_book(conn, book_id)
 
 
+def _remember_author_choice(conn: sqlite3.Connection, variant: str | None, preferred: str | None) -> None:
+    if variant is not None:
+        if not (variant.strip() and preferred and preferred.strip() and preferred != variant):
+            raise HTTPException(422, "Choose a preferred author name for the variant.")
+        author_names.remember(conn, variant, preferred)
+
+
 @router.post("", response_model=BookResponse, status_code=201)
 def create_book(data: BookCreate, conn: sqlite3.Connection = Depends(get_db)):
+    _remember_author_choice(conn, data.author_variant, data.author)
     now = datetime.utcnow().isoformat()
     today = date.today().isoformat()
     cur = conn.execute(
@@ -208,7 +249,7 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
     Lists from the request are merged with any existing lists.
     """
     results: list[BulkBookResult] = []
-    created = updated = failed = 0
+    created = updated = failed = needs_author_review = 0
 
     for item in data.books:
         try:
@@ -223,22 +264,46 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
             except Exception:
                 logger.warning("Open Library lookup failed for '%s'", item.title, exc_info=True)
 
+            choice = item.author_choice
+            review_author = data.review_authors or choice is not None
+            if review_author:
+                conn.execute("BEGIN IMMEDIATE")
+
             # Check for existing book (case-insensitive title match)
-            existing = conn.execute(
-                "SELECT id FROM books WHERE LOWER(title) = LOWER(?)",
+            current = conn.execute(
+                "SELECT * FROM books WHERE LOWER(title) = LOWER(?)",
                 (item.title,),
             ).fetchone()
+            enriched_author = ol_data.get("author") if ol_data else None
+            incoming = (None if current["author"] else enriched_author) if current else (enriched_author or item.author)
+            author = incoming
+            if review_author:
+                stale = choice is not None and choice.incoming != incoming
+                if stale or choice is None:
+                    matches = author_names.matches(conn, incoming)
+                    if stale or matches:
+                        conn.rollback()
+                        results.append(BulkBookResult(
+                            title=item.title, action="needs_author_review", enriched=enriched,
+                            incoming_author=incoming, author_matches=matches,
+                            error="The incoming author credit changed. Review the current result before retrying." if stale else None,
+                        ))
+                        needs_author_review += 1
+                        continue
+                elif choice.preferred is not None:
+                    _remember_author_choice(conn, choice.incoming, choice.preferred)
+                    author = choice.preferred
 
-            if existing:
+            if current:
                 # Update existing book with enriched data (don't overwrite existing values with None)
-                book_id = existing["id"]
-                current = dict(conn.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone())
+                book_id = current["id"]
+                current = dict(current)
                 now = datetime.utcnow().isoformat()
 
                 updates = {}
                 if ol_data:
-                    if not current.get("author") and ol_data.get("author"):
-                        updates["author"] = ol_data["author"]
+                    if author:
+                        updates["author"] = author
                     if not current.get("isbn") and ol_data.get("isbn"):
                         updates["isbn"] = ol_data["isbn"]
                     if not current.get("year_published") and ol_data.get("year"):
@@ -284,6 +349,8 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
                     _sync_lists(conn, book_id, merged_lists)
 
                 conn.commit()
+                if obsidian.BOOK_METADATA_FIELDS.intersection(updates):
+                    obsidian.queue_after_commit(conn)
                 results.append(BulkBookResult(
                     title=item.title, action="updated", book_id=book_id, enriched=enriched,
                 ))
@@ -291,10 +358,6 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
             else:
                 # Create new book
                 title = ol_data["title"] if ol_data else item.title
-                author = ol_data.get("author") if ol_data else item.author
-                if not author:
-                    author = item.author
-
                 book = create_book(BookCreate(
                     title=title,
                     author=author,
@@ -322,7 +385,8 @@ async def bulk_add_books(data: BulkAddRequest, conn: sqlite3.Connection = Depend
             ))
             failed += 1
 
-    return BulkAddResponse(results=results, created=created, updated=updated, failed=failed)
+    return BulkAddResponse(results=results, created=created, updated=updated, failed=failed,
+                           needs_author_review=needs_author_review)
 
 
 @router.patch("/reorder", status_code=200)
@@ -342,9 +406,25 @@ def reorder_books(data: dict, conn: sqlite3.Connection = Depends(get_db)):
 @router.patch("/{book_id}", response_model=BookResponse)
 @integration_operation
 def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depends(get_db)):
+    review = data.author_review
+    if review is not None:
+        conn.execute("BEGIN IMMEDIATE")
     existing = _fetch_book(conn, book_id)
-    updates = data.model_dump(exclude_unset=True)
+    updates = data.model_dump(exclude_unset=True, exclude={"author_review", "author_variant"})
+    preferred = data.author
+    if review is not None:
+        if not (review.author.strip() and preferred and preferred.strip() and preferred != review.author):
+            raise HTTPException(422, "Choose a replacement author credit before applying it to other books.")
+        reviewed = {row["id"] for row in _credited_books(conn, review.author)}
+        if len(reviewed) < 2 or existing["author"] != review.author or reviewed != set(review.book_ids):
+            raise HTTPException(409, "The books with this author credit changed. Review the updated list before applying.")
+    if data.author_variant is not None:
+        _remember_author_choice(conn, data.author_variant, preferred)
+        if preferred == existing["author"]:
+            updates.pop("author", None)
     if not updates:
+        if data.author_variant is not None:
+            conn.commit()
         return existing
 
     now = datetime.utcnow().isoformat()
@@ -381,9 +461,21 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
     if lists is not None:
         _sync_lists(conn, book_id, lists)
 
+    affected = []
+    if review is not None:
+        affected = conn.execute(
+            "UPDATE books SET author = ?, updated_at = ? WHERE author = ? AND id != ? RETURNING id, calibre_id",
+            (preferred, now, review.author, book_id),
+        ).fetchall()
+        author_names.replace_credit(conn, review.author, preferred)
     conn.commit()
+    if any(field in updates and updates[field] != existing[field] for field in obsidian.BOOK_METADATA_FIELDS):
+        obsidian.queue_after_commit(conn)
     result = _fetch_book(conn, book_id)
     _auto_sync_calibre(conn, result)
+    for row in affected:
+        if row["calibre_id"]:
+            _auto_sync_calibre(conn, _fetch_book(conn, row["id"]))
     return result
 
 
@@ -399,6 +491,7 @@ def delete_book(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
     ebook = stored_ebook(conn, book_id)
     conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
     conn.commit()
+    obsidian.queue_after_commit(conn)
     if ebook:
         discard_file(ebook_path(ebook))
     if book["ebook_storage"] == "calibre" and book.get("calibre_id"):

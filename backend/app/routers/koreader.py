@@ -25,7 +25,7 @@ from app.services.koreader import ProgressAutomation, digest, settings
 from app.services.koreader_documents import match_documents
 from app.services.koreader_highlights import delete_highlight, store_highlight
 
-PLUGIN_VERSION = "0.4.0"
+PLUGIN_VERSION = "0.4.1"
 PLUGIN_DIRECTORY = Path(__file__).resolve().parents[1] / "koreader_plugin"
 PAIRING_SECONDS = 600
 router = APIRouter(prefix="/api/koreader", tags=["KOReader plugin"])
