@@ -10,12 +10,12 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
-from app.database import get_db
+from app.database import DEFAULT_AI_MODEL, get_db
 from app.models import AuthorMatch, BookCreate, BookResponse
 from app.routers.books import _fetch_book, _remember_author_choice, create_book
 from app.services import author_names
 from app.services.ai_lookup import (
-    DEFAULT_MODEL, DEFAULT_PROMPT, SIMILAR_BOOKS_PROMPT, LookupCandidate, local_url, lookup, normalize_words, test_configuration,
+    DEFAULT_PROMPT, SIMILAR_BOOKS_PROMPT, LookupCandidate, local_url, lookup, normalize_words, test_configuration,
 )
 
 from app.services.ai_adapters import (
@@ -236,7 +236,7 @@ def save_settings(data: SettingsUpdate, conn: sqlite3.Connection = Depends(get_d
              prompt = excluded.prompt, similar_prompt = excluded.similar_prompt,
              active_provider_id = excluded.active_provider_id, lookup_provider_id = excluded.lookup_provider_id,
              similar_provider_id = excluded.similar_provider_id, enabled = excluded.enabled""",
-        (provider["model"] if provider else DEFAULT_MODEL, provider is not None and provider["search_mode"] == "provider",
+        (provider["model"] if provider else DEFAULT_AI_MODEL, provider is not None and provider["search_mode"] == "provider",
          prompt, similar_prompt, provider_id, lookup_provider_id, similar_provider_id, enabled),
     )
     conn.commit()
@@ -361,7 +361,7 @@ def remove_provider(data: ProviderRemoval, conn: sqlite3.Connection = Depends(ge
             raise HTTPException(409, "Keep at least one model provider while AI Integration is enabled.")
         conn.execute(
             "UPDATE ai_lookup_settings SET active_provider_id = ?, model = ?, web_search = ? WHERE id = 1",
-            (replacement["id"] if replacement else None, replacement["model"] if replacement else DEFAULT_MODEL,
+            (replacement["id"] if replacement else None, replacement["model"] if replacement else DEFAULT_AI_MODEL,
              replacement is not None and replacement["search_mode"] == "provider"),
         )
     conn.execute("DELETE FROM ai_providers WHERE id = ?", (data.id,))
