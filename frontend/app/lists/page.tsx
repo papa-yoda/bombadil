@@ -5,7 +5,7 @@ import { createList, deleteList, getBooks, getLists, renameList } from "@/lib/ap
 import { Book, ListItem } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import BookCover from "@/components/BookCover";
 import BookProgress from "@/components/BookProgress";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,12 @@ export default function ListsPage() {
   const [editName, setEditName] = useState("");
   const [error, setError] = useState("");
   const [editError, setEditError] = useState("");
+  const [deleting, setDeleting] = useState<ListItem | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [busy, setBusy] = useState(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
+  const newListInput = useRef<HTMLInputElement>(null);
 
   useBookChanges((change) => setBooks((current) => applyBookChange(current, change)));
 
@@ -66,24 +71,27 @@ export default function ListsPage() {
     }
   }
 
-  async function removeList(list: ListItem) {
-    if (busy) return;
+  async function removeList() {
+    if (!deleting || busy) return;
+    const list = deleting;
     setBusy(true);
-    setError("");
+    setDeleteError("");
     try {
       await deleteList(list.id);
       setLists((current) => current.filter((item) => item.id !== list.id));
       setBooks((current) => current.map((book) => book.lists.includes(list.name)
         ? { ...book, lists: book.lists.filter((name) => name !== list.name) }
         : book));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the list.");
+      setDeleting(null);
+    } catch {
+      setDeleteError("Could not delete this list. Try again.");
     } finally {
       setBusy(false);
     }
   }
 
   const booksForList = (name: string) => books.filter((b) => b.lists.includes(name));
+  const deletingCount = deleting ? booksForList(deleting.name).length : 0;
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -110,6 +118,7 @@ export default function ListsPage() {
           {/* Create new list */}
           <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void addList(); }}>
             <Input
+              ref={newListInput}
               className="flex-1"
               aria-label="New list name"
               placeholder="New list name…"
@@ -149,7 +158,11 @@ export default function ListsPage() {
                       <Pencil aria-hidden="true" />
                     </Button>
                     <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Delete ${list.name}`}
-                      onClick={() => void removeList(list)}>
+                      onClick={(event) => {
+                        deleteTrigger.current = event.currentTarget;
+                        setDeleteError("");
+                        setDeleting(list);
+                      }}>
                       <Trash2 aria-hidden="true" />
                     </Button>
                   </div>
@@ -196,6 +209,38 @@ export default function ListsPage() {
               <Button type="submit" disabled={busy || !editName.trim() || editName.trim() === editing?.name}>Rename</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !busy) setDeleting(null); }}>
+        <DialogContent
+          className="w-[calc(100%-2rem)] max-w-sm"
+          showCloseButton={false}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelDelete.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const trigger = deleteTrigger.current;
+            if (trigger?.isConnected) trigger.focus();
+            else newListInput.current?.focus();
+          }}
+        >
+          <DialogHeader className="text-left">
+            <DialogTitle className="break-words">Delete “{deleting?.name}”?</DialogTitle>
+            <DialogDescription>
+              {deletingCount === 1
+                ? "This removes 1 book from this list. It stays in your library and its other lists."
+                : `This removes ${deletingCount} books from this list. They stay in your library and their other lists.`}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <Button ref={cancelDelete} type="button" variant="outline" disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => void removeList()}>
+              {busy ? "Deleting…" : "Delete list"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

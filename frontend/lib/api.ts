@@ -147,7 +147,7 @@ export const searchCovers = (q: string, isbn?: string) => {
 };
 
 // Lists
-export const getLists = () => request<ListItem[]>("/api/lists");
+export const getLists = (signal?: AbortSignal) => request<ListItem[]>("/api/lists", { signal });
 export const createList = (name: string) =>
   request<ListItem>("/api/lists", { method: "POST", body: JSON.stringify({ name }) });
 export const renameList = (id: number, name: string) =>
@@ -247,17 +247,20 @@ export const deleteHighlight = (bookId: number, id: number) =>
   request<void>(`/api/books/${bookId}/highlights/${id}`, { method: "DELETE" });
 
 // Stats
-export const getStatsOverview = () => request<StatsOverview>("/api/stats/overview");
+export const getStatsOverview = (signal?: AbortSignal) => request<StatsOverview>("/api/stats/overview", { signal });
 export const getStatsByMonth = () => request<StatsByMonth[]>("/api/stats/by-month");
-export const getStatsByGenre = () => request<StatsByGenre[]>("/api/stats/by-genre");
-export const getStatsReadingPace = () => request<StatsReadingPace>("/api/stats/reading-pace");
-export const getRatingDistribution = () =>
-  request<RatingDistribution[]>("/api/stats/rating-distribution");
+export const getStatsByGenre = (signal?: AbortSignal) => request<StatsByGenre[]>("/api/stats/by-genre", { signal });
+export const getStatsReadingPace = (signal?: AbortSignal) => request<StatsReadingPace>("/api/stats/reading-pace", { signal });
+export const getRatingDistribution = (signal?: AbortSignal) =>
+  request<RatingDistribution[]>("/api/stats/rating-distribution", { signal });
 export const getStatsByYear = () =>
   request<{ year: number; count: number }[]>("/api/stats/by-year");
 
-export const getReadingActivity = (resolution: Resolution = "month", range: TimeRange = "all") =>
-  request<ReadingActivity[]>(`/api/stats/reading-activity?resolution=${resolution}&range=${range}`);
+export const getReadingActivity = (resolution: Resolution, range: TimeRange, signal: AbortSignal) => {
+  const params = new URLSearchParams({ resolution, range });
+  if (resolution === "week") params.set("include_book_ids", "true");
+  return request<ReadingActivity[]>(`/api/stats/reading-activity?${params}`, { signal });
+};
 
 
 export const getAiIntegrationStatus = () => request<{ enabled: boolean }>("/api/ai/status");

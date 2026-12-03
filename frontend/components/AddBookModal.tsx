@@ -4,7 +4,7 @@ import { ApiError, createBook, askAiIntegration, getAiIntegrationStatus, getEboo
 import { AiLookupCandidate, Book, ITEM_TYPES, ItemType, OpenLibraryResult, Status, STATUS_ORDER } from "@/lib/types";
 import { ImageIcon, Search, Sparkles, Upload } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,7 @@ interface Props {
 }
 
 export default function AddBookModal({ onClose, onAdded }: Props) {
+  const formId = useId();
   const [query, setQuery] = useState("");
   const [authorQuery, setAuthorQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -340,10 +341,10 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                     <Input id="item-source-url" type="url" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="add-book-destination">Destination</Label>
+                    <Label id={`${formId}-destination-label`} htmlFor={`${formId}-destination`}>Destination</Label>
                     <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
-                      <SelectTrigger id="add-book-destination">
-                        <SelectValue />
+                      <SelectTrigger id={`${formId}-destination`} aria-labelledby={`${formId}-destination-label ${formId}-destination-value`}>
+                        <SelectValue id={`${formId}-destination-value`} />
                       </SelectTrigger>
                       <SelectContent>
                         {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s === "TBR" ? "Backlog (to read)" : s}</SelectItem>)}
@@ -351,16 +352,16 @@ export default function AddBookModal({ onClose, onAdded }: Props) {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Pages</Label>
-                    <Input type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
+                    <Label htmlFor={`${formId}-pages`}>Pages</Label>
+                    <Input id={`${formId}-pages`} type="number" value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Year</Label>
-                    <Input type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
+                    <Label htmlFor={`${formId}-year`}>Year</Label>
+                    <Input id={`${formId}-year`} type="number" value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>ISBN</Label>
-                    <Input value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
+                    <Label htmlFor={`${formId}-isbn`}>ISBN</Label>
+                    <Input id={`${formId}-isbn`} value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
                   </div>
                 </div>
 

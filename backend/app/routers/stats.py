@@ -142,6 +142,7 @@ def _fill_gaps(data: list[dict], resolution: str, start_date: str | None, end_da
 def reading_activity(
     resolution: str = Query("month", pattern="^(day|week|month)$"),
     time_range: str = Query("all", alias="range", pattern="^(current_year|previous_year|trailing_1y|all)$"),
+    include_book_ids: bool = Query(False),
     conn: sqlite3.Connection = Depends(get_db),
 ):
     start_date, end_date = _date_range(time_range)
@@ -175,8 +176,10 @@ def reading_activity(
         bwhere += " AND date_finished <= ?"
         bparams.append(end_date)
 
+    book_ids_column = ", GROUP_CONCAT(id) AS book_ids" if include_book_ids else ""
     book_rows = conn.execute(
-        f"SELECT {books_group} AS period, COUNT(*) AS books FROM books WHERE {bwhere} GROUP BY period ORDER BY period",
+        f"SELECT {books_group} AS period, COUNT(*) AS books{book_ids_column} "
+        f"FROM books WHERE {bwhere} GROUP BY period ORDER BY period",
         bparams,
     ).fetchall()
     books_map = {r["period"]: r["books"] for r in book_rows}
@@ -188,7 +191,15 @@ def reading_activity(
         for p in all_periods
     ]
 
-    return _fill_gaps(result, resolution, start_date, end_date)
+    result = _fill_gaps(result, resolution, start_date, end_date)
+    if include_book_ids:
+        book_ids_by_period = {
+            row["period"]: [int(book_id) for book_id in row["book_ids"].split(",")]
+            for row in book_rows
+        }
+        for entry in result:
+            entry["book_ids"] = book_ids_by_period.get(entry["period"], [])
+    return result
 
 
 @router.get("/by-genre")
