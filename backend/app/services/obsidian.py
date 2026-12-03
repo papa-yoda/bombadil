@@ -12,7 +12,6 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock
-from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +21,25 @@ START = "<!-- bombadil:highlights:start -->"
 END = "<!-- bombadil:highlights:end -->"
 SECTION = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?:\r?\n|$)", re.M | re.S)
 MARKERS = re.compile(r"^(?:" + re.escape(START) + "|" + re.escape(END) + r")\r?$", re.M)
-EMPTY_SECTION = f"{START}\n{END}\n"
+EXPORT_SECTION = re.compile(
+    r"^# [^\r\n]+\r?\n\r?\nBy [^\r\n]+\r?\n\r?\n"
+    r"(?P<highlights>(?:> “[^\r\n]*”\r?\n(?:> \t— [^\r\n]+\r?\n)?"
+    r"(?:>\r?\n)?(?:> - Note: [^\r\n]*\r?\n)?(?:> - Source: [^\r\n]*\r?\n)?\r?\n)*)",
+    re.M,
+)
+
+
+def managed_section(body: str, *, active: bool = True) -> re.Match[str]:
+    markers = MARKERS.findall(body)
+    pattern = SECTION if markers else EXPORT_SECTION
+    matches = list(pattern.finditer(body))
+    if len(matches) == 1 and (
+        len(markers) == 2 if markers else (matches[0]["highlights"] or not active)
+    ):
+        return matches[0]
+    raise ValueError("The managed section is missing, damaged, or ambiguous.")
+
+
 LOCK = RLock()
 WAKE = Event()
 BOOK_METADATA_FIELDS = frozenset({"author", "title"})
@@ -84,32 +101,38 @@ def markdown_line(value: str) -> str:
     return re.sub(r"([\\`*_\[\]<>#&])", r"\\\1", value)
 
 
-def render(rows: list[sqlite3.Row], namespace: UUID) -> str:
-    title = markdown_line(rows[0]["title"].strip() or "Untitled")
-    author = markdown_line((rows[0]["author"] or "").strip() or "Unknown author")
-    lines = [START, f"# {title}", "", f"By {author}", ""]
+def render_header(book: sqlite3.Row) -> str:
+    title = markdown_line(book["title"].strip() or "Untitled")
+    author = markdown_line((book["author"] or "").strip() or "Unknown author")
+    return f"# {title}\n\nBy {author}\n\n"
+
+
+def render(rows: list[sqlite3.Row]) -> str:
+    lines = []
     for row in rows:
-        highlight_id = row["id"]
-        block_id = uuid5(namespace, f"highlight-{highlight_id}")
-        citation = f"{author}, *{title}*"
-        if row["location"]:
-            citation += f", {markdown_line(row['location'])}"
-        quote = markdown_line(row["quote"])
-        lines.extend([
-            f"- “{quote}” — {citation}",
-            f"  id:: {block_id}",
-        ])
+        lines.append(f'> “{markdown_line(row["quote"])}”')
+        location = (row["location"] or "").strip()
+        if location:
+            chapter, separator, page = location.rpartition(" · Page ")
+            if separator:
+                citation = f"*{markdown_line(chapter)}* · Page {markdown_line(page)}"
+            elif location.startswith("Page "):
+                citation = markdown_line(location)
+            else:
+                citation = f"*{markdown_line(location)}*"
+            lines.append(f"> \t— {citation}")
         if row["note"]:
-            lines.append(f"  - Note: {markdown_line(row['note'])}")
+            lines.append(">")
+            lines.append(f"> - Note: {markdown_line(row['note'])}")
         if row["source_url"]:
-            lines.append(f"  - Source: {markdown_line(row['source_url'])}")
+            if not row["note"]:
+                lines.append(">")
+            lines.append(f"> - Source: {markdown_line(row['source_url'])}")
         lines.append("")
-    lines.extend([END, ""])
-    return "\n".join(lines)
+    return render_header(rows[0]) + "\n".join([*lines, ""])
 
 
 def build_notes(conn: sqlite3.Connection, *, save_paths: bool = False) -> dict[str, str]:
-    namespace = UUID(conn.execute("SELECT namespace FROM obsidian_block_namespace WHERE id = 1").fetchone()[0])
     groups = defaultdict(list)
     for row in conn.execute("""
         SELECT b.id AS book, b.title, b.author, h.id, h.quote, h.note, h.location, h.source_url
@@ -136,7 +159,7 @@ def build_notes(conn: sqlite3.Connection, *, save_paths: bool = False) -> dict[s
             if save_paths:
                 conn.execute("INSERT INTO obsidian_book_paths (book_id, path) VALUES (?, ?)",
                              (book, paths[book]))
-        notes[paths[book]] = render(rows, namespace)
+        notes[paths[book]] = render(rows)
     return notes
 
 
@@ -179,14 +202,15 @@ def export_folder(value: str) -> Path:
 
 def validate_settings(conn: sqlite3.Connection, config: ExportSettings) -> None:
     root = export_folder(config.root_folder)
-    tracked = {Path(row["vault"]) / row["path"] for row in conn.execute("SELECT vault, path FROM obsidian_notes")}
+    tracked = {Path(row["vault"]) / row["path"]: row["active"]
+               for row in conn.execute("SELECT vault, path, active FROM obsidian_notes")}
     for relative in build_notes(conn):
         path = safe_path(root, relative)
         check_directory(path.parent)
         if path.exists():
             if path not in tracked or not path.is_file() or not os.access(path, os.R_OK | os.W_OK):
                 raise ValueError(f"An existing file or folder conflicts with the export: {path}")
-            note_bytes(root, relative)
+            note_bytes(root, relative, active=tracked[path])
 
 
 def reader_vault(conn: sqlite3.Connection) -> Path:
@@ -273,16 +297,16 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
             root = export_folder(config.root_folder)
             with conn:
                 notes = build_notes(conn, save_paths=True)
-            assigned = {row["path"] for row in conn.execute(
-                "SELECT path FROM obsidian_book_paths JOIN books ON books.id = book_id"
+            assigned = {row["path"]: row for row in conn.execute(
+                "SELECT path, title, author FROM obsidian_book_paths JOIN books ON books.id = book_id"
             )}
-            tracked = {row["path"] for row in conn.execute("SELECT path FROM obsidian_notes WHERE vault = ?", (str(root),))}
+            tracked = dict(conn.execute("SELECT path, active FROM obsidian_notes WHERE vault = ?", (str(root),)))
             other_notes = {
-                Path(row["vault"]) / row["path"]: (row["vault"], row["path"])
-                for row in conn.execute("SELECT vault, path FROM obsidian_notes WHERE vault != ?", (str(root),))
+                Path(row["vault"]) / row["path"]: (row["vault"], row["path"], row["active"])
+                for row in conn.execute("SELECT vault, path, active FROM obsidian_notes WHERE vault != ?", (str(root),))
             }
             # Finish writing destinations before retiring paths that may still hold moved highlights.
-            for paths in (sorted(notes), sorted(tracked - notes.keys())):
+            for paths in (sorted(notes), sorted(tracked.keys() - notes.keys())):
                 if errors:
                     break
                 for relative in paths:
@@ -298,17 +322,16 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                                 replace_note(path, managed, None)
                         elif relative not in tracked and path not in other_notes and previous != managed:
                             raise ValueError("An existing note occupies this path.")
-                        elif len(MARKERS.findall(previous)) != 2 or not (section := SECTION.search(previous)):
-                            raise ValueError("The managed section markers are missing or damaged.")
-                        elif managed is not None:
-                            replace_note(path, previous[:section.start()] + managed + previous[section.end():], previous)
                         else:
-                            remaining = previous[:section.start()] + previous[section.end():]
-                            if remaining.strip():
+                            active = tracked.get(relative, other_notes[path][2] if path in other_notes else True)
+                            section = managed_section(previous, active=active)
+                            before, after = previous[:section.start()], previous[section.end():]
+                            if managed is not None:
+                                replace_note(path, before + managed + after, previous)
+                            elif (before + after).strip():
                                 keep_empty = relative in assigned
-                                replacement = EMPTY_SECTION if keep_empty else ""
-                                replace_note(path, previous[:section.start()] + replacement +
-                                             previous[section.end():], previous)
+                                replacement = render_header(assigned[relative]) if keep_empty else ""
+                                replace_note(path, before + replacement + after, previous)
                             elif read_note(path) == previous:
                                 path.unlink()
                                 prune_empty_parents(root, path)
@@ -318,7 +341,7 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                             conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", (str(root), relative))
                         else:
                             if path in other_notes:
-                                conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", other_notes[path])
+                                conn.execute("DELETE FROM obsidian_notes WHERE vault = ? AND path = ?", other_notes[path][:2])
                             conn.execute("""
                                 INSERT INTO obsidian_notes (vault, path, active) VALUES (?, ?, ?)
                                 ON CONFLICT(vault, path) DO UPDATE SET active = excluded.active
@@ -350,8 +373,9 @@ def synced_notes(conn: sqlite3.Connection) -> dict[str, str] | None:
     return {path: path for path in paths}
 
 
-def note_bytes(root: Path, path: str) -> bytes:
+def note_bytes(root: Path, path: str, *, active: bool = True) -> bytes:
     body = read_note(safe_path(root, path))
-    if body is None or len(MARKERS.findall(body)) != 2 or not SECTION.search(body):
+    if body is None:
         raise ValueError("A tracked note is unavailable or its managed section is damaged.")
+    managed_section(body, active=active)
     return body.encode()

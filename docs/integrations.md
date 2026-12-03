@@ -45,9 +45,9 @@ BOMBADIL_OBSIDIAN_VAULT_HOST=/path/to/your/vault \
 
 In **Settings → Highlight Export → Markdown files**, set **Export folder** to an absolute path on the Bombadil server, such as `/obsidian-vault/Highlights` with the Compose override. The folder must be within the configured server locations or the optional `BOMBADIL_OBSIDIAN_VAULT`. Bombadil creates missing folders during sync. Keep journals and other writing in sibling folders in your vault.
 
-Bombadil writes one note per book at `Author/Book Title.md`. Each highlight is a block containing the quote, author, book title, and chapter or page when available. Personal annotations and source URLs appear below it. In Logseq OG, use **Block reference** to select the quote, or paste `((UUID))` with the value from the block's `id::` line. The reference displays the quote and citation together. The ID survives changes to the quote or book metadata.
+Bombadil writes one note per book at `Author/Book Title.md`. Highlights appear as Markdown blockquotes with the chapter and page when available. Personal annotations and source URLs appear below the quote.
 
-The next sync removes generated per-highlight headings from existing exports. Links to those headings, such as `#highlight-42`, lose their targets. Existing Logseq block references keep working with the same IDs.
+The next sync updates existing exports to the blockquote format and removes the old section comments, generated highlight headings, and Logseq block IDs. Links to the old headings and Logseq block references lose their targets.
 
 **Automated** is on by default. Editing the book title or author updates the note contents while preserving the assigned path. Deleting a highlight or book removes its exported content. Personal text outside the managed section stays at its original path. Turn **Automated** off and use **Sync now** to apply changes manually.
 

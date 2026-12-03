@@ -1,6 +1,5 @@
 import hashlib
 import json
-import re
 import sqlite3
 import tempfile
 import time
@@ -8,7 +7,6 @@ from contextlib import closing, contextmanager
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -58,12 +56,11 @@ class ObsidianTest(unittest.TestCase):
             }).raise_for_status()
             note = vault / "Old Author/Original.md"
             content = note.read_text()
-            block_id, = re.findall(r"^  id:: (.*)$", content, re.M)
-            self.assertEqual(UUID(block_id).version, 5)
-            self.assertIn(
-                f"- “A quote on two lines” — Old Author, *Original*, Chapter 3 · Page 57\n  id:: {block_id}\n"
-                "  - Note: A comment\n  - Source: https://example.org/book\n",
+            self.assertEqual(
                 content,
+                "# Original\n\nBy Old Author\n\n"
+                "> “A quote on two lines”\n> \t— *Chapter 3* · Page 57\n>\n"
+                "> - Note: A comment\n> - Source: https://example.org/book\n\n",
             )
             note.write_text("Personal introduction.\n" + note.read_text() + "Personal ending.\n")
             original_entry, = client.get(manifest_url, headers=reader).raise_for_status().json()["notes"]
@@ -72,10 +69,7 @@ class ObsidianTest(unittest.TestCase):
             self.eventually(lambda: "# Revised" in note.read_text())
             content = note.read_text()
             self.assertIn("By New Author", content)
-            self.assertIn(
-                f"- “A quote on two lines” — New Author, *Revised*, Chapter 3 · Page 57\n  id:: {block_id}\n",
-                content,
-            )
+            self.assertIn("> “A quote on two lines”\n> \t— *Chapter 3* · Page 57\n", content)
             self.assertTrue(content.startswith("Personal introduction.\n"))
             self.assertTrue(content.endswith("Personal ending.\n"))
             self.assertFalse((vault / "New Author").exists())
@@ -88,13 +82,12 @@ class ObsidianTest(unittest.TestCase):
 
             client.put(highlight_url, json={"quote": "Edited quote", "note": None}).raise_for_status()
             self.eventually(lambda: "“Edited quote”" in note.read_text())
-            self.assertIn(f"- “Edited quote” — New Author, *Revised*\n  id:: {block_id}\n", note.read_text())
+            self.assertIn("> “Edited quote”\n\n", note.read_text())
             client.delete(highlight_url).raise_for_status()
-            self.eventually(lambda: obsidian.EMPTY_SECTION in note.read_text())
+            self.eventually(lambda: "Edited quote" not in note.read_text())
             self.assertEqual(client.get(manifest_url, headers=reader).raise_for_status().json()["notes"], [])
             client.post(f"{book_url}/highlights", json={"quote": "A new quote"}).raise_for_status()
             self.eventually(lambda: "“A new quote”" in note.read_text())
-            self.assertNotIn(block_id, note.read_text())
             self.assertIn("Personal ending.", note.read_text())
 
     def test_sync_removes_legacy_highlight_headings(self):
@@ -102,10 +95,8 @@ class ObsidianTest(unittest.TestCase):
             book = client.post("/api/books", json={"title": "Novel", "author": "Author"}).raise_for_status().json()
             highlights_url = f"/api/books/{book['id']}/highlights"
             quotes = ("First quote", "Second quote")
-            highlight_ids = [
-                client.post(highlights_url, json={"quote": quote}).raise_for_status().json()["id"]
-                for quote in quotes
-            ]
+            for quote in quotes:
+                client.post(highlights_url, json={"quote": quote}).raise_for_status()
             settings_url = "/api/obsidian/settings"
             client.put(settings_url, json={
                 "enabled": True, "automated": False, "root_folder": str(vault),
@@ -115,14 +106,11 @@ class ObsidianTest(unittest.TestCase):
 
             note = vault / "Author/Novel.md"
             content = note.read_text()
-            blocks = re.findall(r"^(- .+)\n  id:: (\S+)$", content, re.M)
-            self.assertCountEqual([line for line, _ in blocks], [f"- “{quote}” — Author, *Novel*" for quote in quotes])
-            self.assertEqual(len({block_id for _, block_id in blocks}), 2)
-            self.assertNotIn("## highlight-", content)
-
-            legacy_content = content
-            for quote, highlight_id in zip(quotes, highlight_ids):
-                legacy_content = legacy_content.replace(f"- “{quote}”", f"## highlight-{highlight_id}\n\n- “{quote}”")
+            legacy_blocks = "".join(
+                f"## highlight-{index}\n\n- “{quote}” — Author, *Novel*\n  id:: legacy-{index}\n\n"
+                for index, quote in enumerate(quotes)
+            )
+            legacy_content = f"{obsidian.START}\n# Novel\n\nBy Author\n\n{legacy_blocks}{obsidian.END}\n"
             note.write_text(f"Personal introduction.\n{legacy_content}Personal ending.\n")
 
             self.assertEqual(client.post(sync_url).raise_for_status().json()["errors"], [])
@@ -277,9 +265,9 @@ class ObsidianTest(unittest.TestCase):
                 self.assertIn("“Different quote”", duplicate.read_text())
                 self.assertIn("“Quote”", (export / "Same title.md").read_text())
                 self.assertTrue(existing.is_file())
-                existing.write_text("Damaged marker\n" + existing.read_text().replace("highlights:end", "end"))
+                existing.write_text("Damaged export\n" + existing.read_text().replace("By ", "From "))
                 self.assertTrue(client.post(f"{url}/sync").json()["errors"])
-                self.assertTrue(existing.read_text().startswith("Damaged marker"))
+                self.assertTrue(existing.read_text().startswith("Damaged export"))
 
     def test_empty_library_and_permission_recheck(self):
         with tempfile.TemporaryDirectory() as directory:
