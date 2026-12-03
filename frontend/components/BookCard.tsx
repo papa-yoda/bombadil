@@ -2,18 +2,19 @@
 
 import { Book } from "@/lib/types";
 import BookCover from "./BookCover";
+import BookProgress from "./BookProgress";
 import RatingStars from "./RatingStars";
 
 interface Props {
   book: Book;
+  featured: boolean;
+  queuePosition?: number;
   onClick: () => void;
 }
 
-export default function BookCard({ book, onClick }: Props) {
-  const progress = book.progress != null ? Math.round(book.progress * 100) : 0;
-
+export default function BookCard({ book, featured, queuePosition, onClick }: Props) {
   return (
-    <div className="relative overflow-hidden rounded-lg border bg-card text-card-foreground transition-shadow hover:shadow-md">
+    <div className={`relative overflow-hidden rounded-lg text-card-foreground ${featured ? "rounded-xl border bg-card hover:bg-accent/50" : "hover:bg-accent/50"}`}>
       <div
         role="button"
         tabIndex={0}
@@ -24,40 +25,39 @@ export default function BookCard({ book, onClick }: Props) {
             onClick();
           }
         }}
-        className="flex w-full cursor-pointer gap-3 p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={`flex w-full cursor-pointer p-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring items-start ${featured ? "gap-3 p-3 sm:p-4" : "gap-2 lg:px-1 lg:py-3"}`}
       >
-        <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} size="sm" />
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-sm line-clamp-2 font-[family-name:var(--font-serif)]">
+        {queuePosition !== undefined && (
+          <span className="hidden min-w-4 shrink-0 pt-1 text-center text-xs text-muted-foreground tabular-nums lg:inline-block">
+            {queuePosition}
+          </span>
+        )}
+        <BookCover
+          url={book.cover_url}
+          calibreCoverUrl={book.calibre_cover_url}
+          title={book.title}
+          author={book.author}
+          size={featured ? "md" : "sm"}
+          className={featured ? "h-28 w-20 xl:h-32 xl:w-22" : undefined}
+        />
+        <div className="@container min-w-0 flex-1">
+          <p className={`font-semibold line-clamp-2 [overflow-wrap:anywhere] font-[family-name:var(--font-serif)] ${featured ? "text-xl leading-tight" : "text-lg leading-tight"}`}>
             {book.title}
           </p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            {book.author && (
-              <p className="text-xs text-[hsl(var(--muted-foreground))] truncate">{book.author}</p>
-            )}
-            {book.item_type && <span className="text-xs text-[hsl(var(--muted-foreground))]">{book.item_type}</span>}
-            {(book.status === "Reading" || book.status === "Paused") && progress > 0 && (
-              <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 flex-shrink-0">{progress}%</span>
+          {book.author && (
+            <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+            <BookProgress book={book} edge />
+            {book.item_type && <span className="text-xs leading-snug text-muted-foreground">{book.item_type}</span>}
+            {book.rating !== null && (
+              <div className="shrink-0 @min-[18rem]:ml-auto">
+                <RatingStars value={book.rating} readonly size={12} />
+              </div>
             )}
           </div>
-          {book.rating !== null && (
-            <div className="mt-1">
-              <RatingStars value={book.rating} readonly size={12} />
-            </div>
-          )}
         </div>
       </div>
-      {/* Progress bar as bottom edge strip — adds no height */}
-      {book.status === "Reading" && (
-        <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[hsl(var(--muted))]">
-          {progress > 0 && (
-            <div
-              className="h-full bg-amber-500 transition-all"
-              style={{ width: `${progress}%` }}
-            />
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ const content = {
 export default function SettingsPage() {
   return (
     <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-4 pt-4 sm:px-6">
-      <h1 className="mb-3 shrink-0 font-[family-name:var(--font-serif)] text-3xl font-semibold">Settings</h1>
+      <h1 className="mb-4 shrink-0 font-[family-name:var(--font-serif)] text-3xl font-semibold">Settings</h1>
       <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[12rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-8">
         <SettingsNavigation />
         <SettingsSave>
@@ -28,9 +28,9 @@ export default function SettingsPage() {
               id={id}
               aria-labelledby={`${id}-heading`}
               tabIndex={-1}
-              className="scroll-mt-1 space-y-3 rounded-xl border bg-muted/25 p-3 focus:outline-none lg:p-4"
+              className="scroll-mt-1 space-y-4 border-t px-1 pt-5 first:border-t-0 first:pt-0 focus-visible:outline-offset-[-2px]"
             >
-              <header className="px-1">
+              <header>
                 <h2 id={`${id}-heading`} className="font-[family-name:var(--font-serif)] text-2xl font-semibold">{label}</h2>
                 <p className="text-sm text-muted-foreground">{content[id].description}</p>
               </header>

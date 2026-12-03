@@ -2,6 +2,7 @@
 
 import { useBookChanges } from "@/lib/bookChanges";
 import BookCover from "@/components/BookCover";
+import BookProgress from "@/components/BookProgress";
 import RatingStars from "@/components/RatingStars";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,7 +24,6 @@ import {
   StatsReadingPace,
   TimeRange,
 } from "@/lib/types";
-import { useTheme } from "@/lib/useTheme";
 import { useCallback, useEffect, useState } from "react";
 import {
   Bar,
@@ -43,7 +43,7 @@ import {
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"];
 const STATUS_COLORS: Record<string, string> = {
-  TBR: "#94a3b8", "Up Next": "#3b82f6", Reading: "#f59e0b", Paused: "#8b5cf6", Finished: "#10b981", DNF: "#ef4444",
+  TBR: "#94a3b8", "Up Next": "#3b82f6", Reading: "hsl(var(--progress))", Paused: "#8b5cf6", Finished: "#10b981", DNF: "#ef4444",
 };
 
 function formatPeriod(period: string, resolution: Resolution) {
@@ -76,14 +76,15 @@ function BooksPopup({ title, books, onClose }: { title: string; books: Book[]; o
           ) : (
             books.map((b) => (
               <div key={b.id} className="flex items-center gap-3 px-5 py-3">
-                <BookCover url={b.cover_url} calibreCoverUrl={b.calibre_cover_url} title={b.title} size="sm" />
+                <BookCover url={b.cover_url} calibreCoverUrl={b.calibre_cover_url} title={b.title} author={b.author} size="sm" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate font-[family-name:var(--font-serif)]">{b.title}</p>
                   {b.author && <p className="text-xs text-[hsl(var(--muted-foreground))]">{b.author}</p>}
                   {b.rating !== null && <RatingStars value={b.rating} readonly size={12} />}
+                  <BookProgress book={b} />
                 </div>
                 {b.date_finished && (
-                  <span className="text-xs text-[hsl(var(--muted-foreground))]/60 flex-shrink-0">{b.date_finished}</span>
+                  <span className="text-xs text-muted-foreground flex-shrink-0">{b.date_finished}</span>
                 )}
               </div>
             ))
@@ -96,9 +97,9 @@ function BooksPopup({ title, books, onClose }: { title: string; books: Book[]; o
 
 function StatCard({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
   return (
-    <div className="rounded-lg border bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))] p-4">
+    <div className="rounded-lg bg-muted/65 p-4">
       <p className="text-xs text-[hsl(var(--muted-foreground))]">{label}</p>
-      <p className="text-2xl font-bold mt-1">{value}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
       {sub && <p className="text-xs text-[hsl(var(--muted-foreground))] mt-0.5">{sub}</p>}
     </div>
   );
@@ -113,20 +114,20 @@ function StatCardSkeleton() {
   );
 }
 
-function ChartCard({ title, children, toolbar, hint = true }: { title: string; children: React.ReactNode; toolbar?: React.ReactNode; hint?: boolean }) {
+function ChartCard({ title, children, toolbar, hint = true, featured = false }: { title: string; children: React.ReactNode; toolbar?: React.ReactNode; hint?: boolean; featured?: boolean }) {
   return (
-    <div className="rounded-lg border bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))]">
+    <section className={featured ? "min-w-0 rounded-xl border bg-card lg:col-span-2" : "min-w-0 border-t"}>
       <div className="p-5">
-        <div className="flex items-start justify-between gap-2 mb-2">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-sm">{title}</h3>
-            {hint && <p className="text-xs text-[hsl(var(--muted-foreground))]/60 -mt-1">Click any section to see books</p>}
+            <h3 className={featured ? "font-[family-name:var(--font-serif)] text-2xl font-semibold" : "font-[family-name:var(--font-serif)] text-xl font-semibold"}>{title}</h3>
+            {hint && <p className="text-xs mt-1 text-muted-foreground">Click any section to see books</p>}
           </div>
           {toolbar}
         </div>
         {children}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -141,7 +142,8 @@ function ToggleGroup<T extends string>({ options, value, onChange, labels }: {
       {options.map((opt) => (
         <button
           key={opt}
-          className={`px-3 py-1.5 text-xs font-medium transition-colors min-h-[36px] ${
+          aria-pressed={value === opt}
+          className={`px-2 py-1.5 text-xs font-medium focus-visible:outline-offset-[-2px] sm:px-3 transition-colors min-h-[36px] ${
             value === opt
               ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
               : "hover:bg-[hsl(var(--muted))]"
@@ -155,9 +157,20 @@ function ToggleGroup<T extends string>({ options, value, onChange, labels }: {
   );
 }
 
-const CHART_THEME = {
-  light: { text: "#374151", grid: "#e2e8f0", label: "#374151" },
-  dark: { text: "#a1a1aa", grid: "#27272a", label: "#d4d4d8" },
+const tooltipStyles = {
+  contentStyle: {
+    backgroundColor: "hsl(var(--popover))",
+    borderColor: "hsl(var(--border))",
+    borderRadius: "var(--radius)",
+    color: "hsl(var(--popover-foreground))",
+  },
+  itemStyle: { color: "hsl(var(--popover-foreground))" },
+};
+
+const chartColors = {
+  text: "hsl(var(--muted-foreground))",
+  grid: "hsl(var(--border))",
+  label: "hsl(var(--muted-foreground))",
 };
 
 const RESOLUTION_LABELS: Record<Resolution, string> = { day: "Day", week: "Week", month: "Month" };
@@ -166,8 +179,6 @@ const RANGE_LABELS: Record<TimeRange, string> = {
 };
 
 export default function StatsPage() {
-  const { theme } = useTheme();
-  const chartColors = CHART_THEME[theme];
   const [overview, setOverview] = useState<StatsOverview | null>(null);
   const [activity, setActivity] = useState<ReadingActivity[]>([]);
   const [resolution, setResolution] = useState<Resolution>("month");
@@ -279,6 +290,7 @@ export default function StatsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <ChartCard
               title="Reading Activity"
+              featured
               toolbar={
                 <div className="flex flex-col sm:flex-row gap-1.5">
                   <ToggleGroup options={["day", "week", "month"] as Resolution[]} value={resolution} onChange={onResolutionChange} labels={RESOLUTION_LABELS} />
@@ -288,25 +300,25 @@ export default function StatsPage() {
             >
               {activityData.length > 0 ? (
                 <div role="img" aria-label={`Reading activity chart showing ${activityData.length} periods of data`}>
-                <ResponsiveContainer width="100%" height={240}>
+                <ResponsiveContainer width="100%" height={280}>
                   <ComposedChart data={activityData}>
                     <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis
                       dataKey="periodLabel"
                       tick={{ fontSize: 10, fill: chartColors.text }}
-                      interval={resolution === "day" ? Math.max(0, Math.floor(activityData.length / 15)) : 0}
+                      interval={resolution === "day" ? Math.max(0, Math.floor(activityData.length / 15)) : "preserveStartEnd"}
                       angle={resolution === "day" ? -45 : 0}
                       textAnchor={resolution === "day" ? "end" : "middle"}
                       height={resolution === "day" ? 50 : 30}
                     />
                     <YAxis yAxisId="left" allowDecimals={false} tick={{ fontSize: 11, fill: chartColors.text }} width={28} />
                     <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: chartColors.text }} width={40} />
-                    <Tooltip formatter={(val, name) => [val, name === "books" ? "Books" : "Pages"]} labelFormatter={(l) => l} />
-                    <Legend formatter={(v) => v === "books" ? "Books finished" : "Pages read"} />
-                    <Bar yAxisId="left" dataKey="books" fill="#3b82f6" radius={[4, 4, 0, 0]} cursor="pointer"
+                    <Tooltip {...tooltipStyles} formatter={(val, name) => [val, name === "books" ? "Books" : "Pages"]} labelFormatter={(l) => l} />
+                    <Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span className="text-muted-foreground">{v === "books" ? "Books finished" : "Pages read"}</span>} />
+                    <Bar yAxisId="left" dataKey="books" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} cursor="pointer"
                       // eslint-disable-next-line @typescript-eslint/no-explicit-any
                       onClick={(d: any) => onActivityClick(d)} />
-                    <Line yAxisId="right" dataKey="pages" stroke="#10b981" strokeWidth={2} dot={false} />
+                    <Line yAxisId="right" dataKey="pages" stroke="hsl(var(--progress))" strokeWidth={2} dot={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
                 </div>
@@ -337,7 +349,7 @@ export default function StatsPage() {
                       <Cell key={i} fill={STATUS_COLORS[entry.name] ?? COLORS[i % COLORS.length]} />
                     ))}
                   </Pie>
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} />
                 </PieChart>
               </ResponsiveContainer>
               </div>
@@ -351,7 +363,7 @@ export default function StatsPage() {
                     <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis type="number" tick={{ fontSize: 11, fill: chartColors.text }} />
                     <YAxis dataKey="genre" type="category" tick={{ fontSize: 11, fill: chartColors.text }} width={115} />
-                    <Tooltip />
+                    <Tooltip {...tooltipStyles} />
                     {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                     <Bar dataKey="count" radius={[0, 4, 4, 0]} cursor="pointer" onClick={(d: any) => onGenreClick(d)}>
                       {byGenre.slice(0, 10).map((_, i) => (
@@ -372,9 +384,9 @@ export default function StatsPage() {
                     <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis dataKey="label" tick={{ fontSize: 14, fill: chartColors.text }} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chartColors.text }} />
-                    <Tooltip formatter={(v) => [v, "Books"]} />
+                    <Tooltip {...tooltipStyles} formatter={(v) => [v, "Books"]} />
                     {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    <Bar dataKey="count" fill="#f59e0b" radius={[4, 4, 0, 0]} cursor="pointer" onClick={(d: any) => onRatingClick(d)} />
+                    <Bar dataKey="count" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} cursor="pointer" onClick={(d: any) => onRatingClick(d)} />
                   </BarChart>
                 </ResponsiveContainer>
                 </div>

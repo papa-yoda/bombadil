@@ -67,7 +67,7 @@ export default function SimilarBooks({ bookId, onImported }: {
   return (
     <section className="space-y-3 border-t pt-5" aria-label="Similar books">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Similar books</h3>
+        <h3 className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">Similar books</h3>
         <Button
           type="button" size="sm" variant="outline" className="gap-1.5"
           onClick={find} disabled={searching || Object.values(imports).includes("adding")}
@@ -85,7 +85,7 @@ export default function SimilarBooks({ bookId, onImported }: {
         return (
           <article key={key} className="space-y-2 rounded-lg border p-3">
             <div className="flex gap-3">
-              <BookCover url={candidate.cover_url} title={candidate.title} size="sm" />
+              <BookCover url={candidate.cover_url} title={candidate.title} author={candidate.author} size="sm" />
               <div className="min-w-0 space-y-1">
                 <h4 className="break-words text-sm font-medium">{candidate.title}</h4>
                 <p className="text-xs text-muted-foreground">

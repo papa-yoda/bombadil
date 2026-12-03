@@ -1,12 +1,13 @@
 "use client";
 
-import { BookOpen, BarChart2, BookMarked, List, Settings } from "lucide-react";
+import { House, BarChart2, BookMarked, List, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { Brand } from "@/components/layout/Brand";
 
 const NAV = [
-  { href: "/", label: "Home", icon: BookOpen },
+  { href: "/", label: "Home", icon: House },
   { href: "/backlog", label: "Backlog", icon: BookMarked },
   { href: "/lists", label: "Lists", icon: List },
   { href: "/stats", label: "Statistics", icon: BarChart2 },
@@ -18,13 +19,10 @@ export default function Sidebar() {
 
   return (
     <aside className="hidden md:flex w-56 flex-shrink-0 h-screen sticky top-0 bg-card border-r flex-col">
-      <div className="flex items-center gap-2 px-4 py-5 border-b">
-        <div className="flex h-7 w-7 items-center justify-center rounded bg-primary">
-          <BookOpen className="h-4 w-4 text-primary-foreground" />
-        </div>
-        <span className="font-semibold text-foreground font-[family-name:var(--font-serif)]">Bombadil</span>
+      <div className="px-6 pt-6 pb-5">
+        <Brand />
       </div>
-      <nav className="flex-1 p-3 space-y-1">
+      <nav aria-label="Primary" className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
@@ -33,13 +31,13 @@ export default function Sidebar() {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "flex items-center min-h-11 gap-3 rounded-md px-3 py-2.5 text-sm leading-5 transition-colors",
                 active
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground"
+                  ? "bg-accent font-semibold text-primary"
+                  : "font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground"
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon aria-hidden="true" strokeWidth={1.75} className="size-[18px] shrink-0" />
               {label}
             </Link>
           );

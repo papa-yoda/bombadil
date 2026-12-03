@@ -78,7 +78,7 @@ export default function BookHighlights({ bookId, title, author }: {
   return (
     <section className="space-y-3 border-t pt-5" aria-label="Highlights">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Highlights</h3>
+        <h3 className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">Highlights</h3>
         <div className="flex flex-wrap gap-1">
           <Button type="button" size="sm" variant="outline" disabled={busy || draft != null} onClick={() => setDraft(EMPTY_QUOTE)}>
             Add quote
@@ -106,8 +106,8 @@ export default function BookHighlights({ bookId, title, author }: {
         const sourceUrl = item.source_url && /^https?:\/\//i.test(item.source_url) ? item.source_url : null;
 
         return (
-          <article key={item.id} className="space-y-2 rounded-md border p-3">
-            <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-3 text-sm">{item.quote}</blockquote>
+          <article key={item.id} className="space-y-2 py-2">
+            <blockquote className="max-w-[65ch] whitespace-pre-wrap break-words border-l-2 pl-3 font-[family-name:var(--font-serif)] text-lg leading-relaxed">{item.quote}</blockquote>
             {item.note && <p className="whitespace-pre-wrap break-words text-sm">{item.note}</p>}
             {(location || sourceUrl || item.source === "manual") && (
               <div className="flex flex-wrap items-center justify-between gap-2">

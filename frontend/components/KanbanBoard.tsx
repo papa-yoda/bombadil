@@ -6,10 +6,13 @@ import { DragDropContext, DropResult } from "@hello-pangea/dnd";
 import KanbanColumn from "./KanbanColumn";
 import { Dispatch, SetStateAction, useState } from "react";
 
+const STATUS_STACKS = [["Reading", "Paused"], ["Up Next", "Finished"]] as const;
+
 interface Props {
   books: Book[];
   onBooksChange: Dispatch<SetStateAction<Book[]>>;
   reorderEnabled: boolean;
+  gridClassName: string;
   onBookClick: (book: Book) => void;
 }
 
@@ -22,23 +25,18 @@ function sortColumn(books: Book[], status: Status): Book[] {
     });
   }
   if (status === "Up Next") {
-    return [...books].sort((a, b) => a.sort_order - b.sort_order);
+    return [...books].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   }
   return books;
 }
 
-export default function KanbanBoard({ books, onBooksChange, onBookClick, reorderEnabled }: Props) {
+export default function KanbanBoard({ books, onBooksChange, onBookClick, reorderEnabled, gridClassName }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const byStatus = BOARD_STATUSES.reduce<Record<Status, Book[]>>(
     (acc, s) => ({ ...acc, [s]: sortColumn(books.filter((b) => b.status === s), s) }),
     {} as Record<Status, Book[]>
   );
-
-  const changeStatus = async (bookId: number, status: Status) => {
-    const updated = await updateBookStatus(bookId, status);
-    onBooksChange((current) => current.map((book) => book.id === updated.id ? updated : book));
-  };
 
   const onDragEnd = async (result: DropResult) => {
     if (!result.destination || saving || !reorderEnabled) return;
@@ -51,22 +49,28 @@ export default function KanbanBoard({ books, onBooksChange, onBookClick, reorder
     setSaving(true);
     setError(null);
     try {
-      if (sourceStatus === destinationStatus) {
-        const column = [...byStatus["Up Next"]];
-        const [moved] = column.splice(source.index, 1);
-        column.splice(destination.index, 0, moved);
-        const order = column.map((book) => book.id);
-        await reorderBooks(order);
+      const bookId = Number(result.draggableId);
+      if (destinationStatus === "Up Next") {
+        const order = byStatus["Up Next"].map((book) => book.id).filter((id) => id !== bookId);
+        order.splice(destination.index, 0, bookId);
+        let updated: Book | undefined;
+        if (sourceStatus === destinationStatus) {
+          await reorderBooks(order);
+        } else {
+          updated = await updateBookStatus(bookId, destinationStatus, destination.index);
+        }
         const positions = new Map(order.map((id, index) => [id, index]));
         onBooksChange((current) => current.map((book) => {
+          if (updated?.id === book.id) return updated;
           const position = positions.get(book.id);
           return position == null ? book : { ...book, sort_order: position };
         }));
       } else {
-        await changeStatus(Number(result.draggableId), destinationStatus);
+        const updated = await updateBookStatus(bookId, destinationStatus);
+        onBooksChange((current) => current.map((book) => book.id === updated.id ? updated : book));
       }
     } catch {
-      setError("Could not update the reading order. Try again.");
+      setError("Could not save the move. Try dragging the book again, or reload the board if the queue changed.");
     } finally {
       setSaving(false);
     }
@@ -75,15 +79,19 @@ export default function KanbanBoard({ books, onBooksChange, onBookClick, reorder
   return (
     <DragDropContext onDragEnd={onDragEnd}>
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
-      <div className="flex gap-4 overflow-x-auto pb-4 items-start">
-        {BOARD_STATUSES.map((status) => (
-          <KanbanColumn
-            key={status}
-            status={status}
-            books={byStatus[status]}
-            onBookClick={onBookClick}
-            dragDisabled={!reorderEnabled || saving}
-          />
+      <div className={gridClassName}>
+        {STATUS_STACKS.map(([firstStatus, secondStatus]) => (
+          <div key={firstStatus} className="grid min-w-0 content-start gap-5 lg:gap-8">
+            {[firstStatus, secondStatus].map((status) => (
+              <KanbanColumn
+                key={status}
+                status={status}
+                books={byStatus[status]}
+                onBookClick={onBookClick}
+                dragDisabled={!reorderEnabled || saving}
+              />
+            ))}
+          </div>
         ))}
       </div>
     </DragDropContext>

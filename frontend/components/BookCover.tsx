@@ -1,14 +1,16 @@
 "use client";
 
-import { BookOpen } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 
 interface Props {
   url: string | null;
   calibreCoverUrl?: string | null;
   title: string;
+  author: string | null | undefined;
   size?: "sm" | "md" | "lg";
+  className?: string;
 }
 
 const SIZES = {
@@ -17,28 +19,29 @@ const SIZES = {
   lg: { w: 128, h: 192, cls: "w-32 h-48" },
 };
 
-export default function BookCover({ url, calibreCoverUrl, title, size = "md" }: Props) {
-  const [error, setError] = useState(false);
+export default function BookCover({ url, calibreCoverUrl, title, author, size = "md", className }: Props) {
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
   const { w, h, cls } = SIZES[size];
-  const effectiveUrl = (!url || error) && calibreCoverUrl ? calibreCoverUrl : url;
+  const effectiveUrl = [url, calibreCoverUrl].find((source) => source && !failedUrls.includes(source));
 
-  if (!effectiveUrl || (error && !calibreCoverUrl)) {
+  if (!effectiveUrl) {
     return (
-      <div className={`${cls} rounded bg-[hsl(var(--muted))] flex items-center justify-center flex-shrink-0`}>
-        <BookOpen className="text-[hsl(var(--muted-foreground))]/30" size={size === "sm" ? 20 : 32} />
+      <div aria-hidden="true" className={cn(cls, "flex shrink-0 flex-col justify-between gap-0.5 overflow-hidden rounded-md border bg-secondary text-secondary-foreground", size === "sm" ? "p-1" : "p-2", className)}>
+        <span className={cn("hyphens-auto break-words font-[family-name:var(--font-serif)] font-semibold", size === "sm" ? "line-clamp-3 text-[10px] leading-[1.05]" : "line-clamp-3 text-[13px] leading-tight")}>{title}</span>
+        {author && <span className={cn("line-clamp-2 break-words text-muted-foreground", size === "sm" ? "text-[9px] leading-none" : "text-[10px] leading-tight")}>{author}</span>}
       </div>
     );
   }
 
   return (
-    <div className={`${cls} relative flex-shrink-0`}>
+    <div className={cn(cls, "relative flex-shrink-0", className)}>
       <Image
         src={effectiveUrl}
         alt={`Cover of ${title}`}
         width={w}
         height={h}
-        className="rounded object-cover w-full h-full"
-        onError={() => setError(true)}
+        className="rounded-md object-cover w-full h-full"
+        onError={() => setFailedUrls((sources) => [...sources, effectiveUrl])}
         unoptimized
       />
     </div>

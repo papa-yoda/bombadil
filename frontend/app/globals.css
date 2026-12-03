@@ -19,60 +19,74 @@
   --color-destructive-foreground: hsl(var(--destructive-foreground));
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
+  --color-progress: hsl(var(--progress));
   --color-ring: hsl(var(--ring));
 }
 
 @layer base {
   :root {
-    --background: 40 20% 98%;
+    --background: 40 30% 96%;
     --foreground: 30 10% 8%;
-    --card: 40 25% 99%;
+    --card: 42 36% 98%;
     --card-foreground: 30 10% 8%;
-    --popover: 40 25% 99%;
+    --popover: 42 36% 98%;
     --popover-foreground: 30 10% 8%;
     --primary: 25 60% 28%;
     --primary-foreground: 40 40% 96%;
     --secondary: 35 15% 93%;
     --secondary-foreground: 30 10% 12%;
     --muted: 35 15% 93%;
-    --muted-foreground: 30 8% 46%;
+    --muted-foreground: 30 12% 35%;
     --accent: 35 20% 92%;
     --accent-foreground: 30 10% 12%;
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 3 72% 36%;
     --destructive-foreground: 0 0% 98%;
     --border: 35 12% 87%;
     --input: 35 12% 87%;
     --ring: 25 60% 28%;
+    --progress: 35 88% 31%;
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 30 10% 6%;
+    --background: 30 9% 10%;
     --foreground: 35 15% 93%;
-    --card: 30 8% 8%;
+    --card: 30 8% 13%;
     --card-foreground: 35 15% 93%;
-    --popover: 30 8% 8%;
+    --popover: 30 8% 13%;
     --popover-foreground: 35 15% 93%;
-    --primary: 35 80% 55%;
-    --primary-foreground: 30 10% 6%;
+    --primary: 25 58% 69%;
+    --primary-foreground: 30 9% 10%;
     --secondary: 30 6% 14%;
     --secondary-foreground: 35 15% 90%;
     --muted: 30 6% 14%;
-    --muted-foreground: 30 8% 60%;
+    --muted-foreground: 35 12% 69%;
     --accent: 30 6% 16%;
     --accent-foreground: 35 15% 90%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 3 77% 72%;
+    --destructive-foreground: 30 10% 10%;
     --border: 30 6% 18%;
     --input: 30 6% 18%;
-    --ring: 35 80% 55%;
+    --ring: 25 58% 69%;
+    --progress: 39 76% 62%;
   }
 
   * {
     border-color: hsl(var(--border));
   }
 
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: hsl(var(--primary-foreground));
+    background: hsl(var(--primary));
+  }
+
   body {
+    caret-color: hsl(var(--ring));
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
   }
@@ -86,6 +100,37 @@
 
   :where(button, a[href], input, textarea, select) {
     touch-action: manipulation;
+  }
+}
+
+.book-added-toast {
+  --toast-offset: 14px;
+  animation: book-toast-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.book-added-toast[data-closing="true"] {
+  animation: book-toast-exit 120ms ease-in both;
+}
+
+@keyframes book-toast-enter {
+  from { opacity: 0; transform: translateX(var(--toast-offset)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes book-toast-exit {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(var(--toast-offset)); }
+}
+
+@media (width >= 48rem) {
+  .book-added-toast {
+    --toast-offset: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-added-toast {
+    --toast-offset: 0px;
   }
 }
 

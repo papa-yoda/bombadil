@@ -407,10 +407,13 @@ def reorder_books(data: dict, conn: sqlite3.Connection = Depends(get_db)):
 @integration_operation
 def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depends(get_db)):
     review = data.author_review
-    if review is not None:
+    position = data.up_next_position
+    if position is not None and data.status != "Up Next":
+        raise HTTPException(422, "A queue position requires Up Next status.")
+    if review is not None or position is not None:
         conn.execute("BEGIN IMMEDIATE")
     existing = _fetch_book(conn, book_id)
-    updates = data.model_dump(exclude_unset=True, exclude={"author_review", "author_variant"})
+    updates = data.model_dump(exclude_unset=True, exclude={"author_review", "author_variant", "up_next_position"})
     preferred = data.author
     if review is not None:
         if not (review.author.strip() and preferred and preferred.strip() and preferred != review.author):
@@ -434,7 +437,20 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
         updates["date_finished"] = date.today()
     if updates.get("status") == "Reading" and "date_started" not in updates and not existing["date_started"]:
         updates["date_started"] = date.today()
-    if updates.get("status") == "Up Next" and existing["status"] != "Up Next":
+    if position is not None:
+        queue_ids = [row["id"] for row in conn.execute(
+            "SELECT id FROM books WHERE status = 'Up Next' AND id != ? ORDER BY sort_order, id",
+            (book_id,),
+        )]
+        if position > len(queue_ids):
+            raise HTTPException(409, "Up Next changed. Reload the board and try the drop again.")
+        queue_ids.insert(position, book_id)
+        conn.executemany(
+            "UPDATE books SET sort_order = ? WHERE id = ? AND sort_order != ?",
+            ((index, queued_id, index) for index, queued_id in enumerate(queue_ids) if queued_id != book_id),
+        )
+        updates["sort_order"] = position
+    elif updates.get("status") == "Up Next" and existing["status"] != "Up Next":
         updates["sort_order"] = conn.execute(
             "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM books WHERE status = 'Up Next'"
         ).fetchone()[0]
@@ -481,7 +497,7 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
 
 @router.patch("/{book_id}/status", response_model=BookResponse)
 def update_status(book_id: int, data: StatusUpdate, conn: sqlite3.Connection = Depends(get_db)):
-    return update_book(book_id, BookUpdate(status=data.status), conn)
+    return update_book(book_id, BookUpdate(status=data.status, up_next_position=data.up_next_position), conn)
 
 
 @router.delete("/{book_id}", status_code=204)
