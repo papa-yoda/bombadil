@@ -190,10 +190,11 @@ class ObsidianTest(unittest.TestCase):
 
             settings = "/api/obsidian/settings"
             config = client.get(settings).raise_for_status().json()["config"]
-            self.assertEqual(config, {"enabled": True, "automated": False, "root_folder": str(source.parent)})
+            migrated_config = {"enabled": True, "automated": False, "root_folder": str(source.parent)}
+            self.assertEqual(config, {**migrated_config, "add_stable_id": False, "stable_id_format": "obsidian"})
             with closing(database.get_db()) as connections:
                 stored = obsidian.stored_config(next(connections))
-                self.assertEqual(stored, {**config, "synced_folder": str(source.parent)})
+                self.assertEqual(stored, {**migrated_config, "synced_folder": str(source.parent)})
 
             target = source.parent / "Author/Second book.md"
             target.parent.mkdir()
