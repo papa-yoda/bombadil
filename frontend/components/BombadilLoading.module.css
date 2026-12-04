@@ -1,0 +1,59 @@
+.gold {
+  color: hsl(var(--gold, 35.9 61.9% 37.1%));
+}
+
+:global(.dark) .gold {
+  color: hsl(var(--gold, 37.6 59.6% 62.2%));
+}
+
+.page,
+.firstSpark,
+.secondSpark {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .star {
+    animation: wander 3.6s ease-in-out infinite;
+  }
+
+  .firstSpark {
+    animation: first-spark 3.6s linear infinite;
+  }
+
+  .secondSpark {
+    animation: second-spark 3.6s linear infinite;
+  }
+
+  .page {
+    fill: hsl(var(--background));
+    transform-origin: 24px 36px;
+    animation: turn-page 3.6s ease-in-out infinite;
+  }
+}
+
+@keyframes wander {
+  0% { opacity: 0.2; transform: translate(-14px, 8px); }
+  19% { opacity: 1; transform: translate(-8px, 1px); }
+  39% { opacity: 1; transform: translate(1px, -3px); }
+  60% { opacity: 1; transform: translate(9px, 0); }
+  78% { opacity: 0; transform: translate(13px, 9px); }
+  100% { opacity: 0; transform: translate(-14px, 8px); }
+}
+
+@keyframes first-spark {
+  0%, 16%, 49%, 100% { opacity: 0; }
+  24% { opacity: 0.7; }
+}
+
+@keyframes second-spark {
+  0%, 37%, 68%, 100% { opacity: 0; }
+  44% { opacity: 0.55; }
+}
+
+@keyframes turn-page {
+  0%, 69% { opacity: 0; transform: scaleX(1); }
+  74% { opacity: 1; }
+  93% { opacity: 1; transform: scaleX(-1); }
+  100% { opacity: 0; transform: scaleX(-1); }
+}

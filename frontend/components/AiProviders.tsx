@@ -7,6 +7,7 @@ import { useSettingsSave } from "@/app/settings/_components/SettingsSave";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import SearchablePicker from "@/components/ui/searchable-picker";
 import {
   type ProviderDraft, getAiCapabilities, listAiModels, testAiProvider,
 } from "@/lib/api";
@@ -26,6 +27,7 @@ const presets = {
 type Preset = keyof typeof presets;
 
 const thinkingLabels: Record<string, string> = { xhigh: "Extra high", max: "Maximum" };
+const modelSearchKey = (value: string) => value.toLowerCase();
 const selectClass = "h-11 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
 function presetFor(provider: AiProvider): Preset {
@@ -45,16 +47,14 @@ function thinkingLabel(level: string) {
 }
 
 export default function AiProviders({
-  providers, savedProviders, updates, activeId, ollamaUrl, onDefault, onApply, onRemove, disabled, enabled, onBusyChange,
+  providers, activeId, ollamaUrl, onDefault, onSave, onRemove, disabled, enabled, onBusyChange,
 }: {
   providers: AiProvider[];
   activeId: number | null;
   enabled: boolean;
   ollamaUrl: string;
-  savedProviders: AiProvider[];
-  updates: Record<number, { draft: ProviderDraft }>;
   onDefault: (id: number) => void;
-  onApply: (draft: ProviderDraft, capabilities: AiCapabilities | null, hasKey: boolean, enable: boolean) => void;
+  onSave: (draft: ProviderDraft, enable: boolean) => Promise<void>;
   onRemove: (id: number) => void;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
@@ -67,17 +67,16 @@ export default function AiProviders({
   const [preset, setPreset] = useState<Preset>("custom");
   const [models, setModels] = useState<string[]>([]);
   const [capabilities, setCapabilities] = useState<AiCapabilities | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState("");
+  const busy = Boolean(pending);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
   const saved = providers.find((provider) => provider.id === draft?.id);
-  const serverProvider = savedProviders.find((provider) => provider.id === draft?.id);
-  const hasSavedKey = serverProvider?.key_configured
-    && serverProvider.protocol === draft?.protocol
-    && serverProvider.base_url === draft?.base_url.trim().replace(/\/+$/, "");
-  const connection = draft && { ...draft, id: draft.id && draft.id > 0 ? draft.id : undefined };
-  const testInput = connection ? JSON.stringify({ ...connection, name: undefined, verify: undefined }) : null;
+  const hasSavedKey = saved?.key_configured
+    && saved.protocol === draft?.protocol
+    && saved.base_url === draft?.base_url.trim().replace(/\/+$/, "");
+  const testInput = draft ? JSON.stringify({ ...draft, name: undefined, verify: undefined }) : null;
   const tested = passedTest !== null && passedTest === testInput;
   const editorDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(initialDraft);
   useSettingsSave("05-provider-editor", {
@@ -92,9 +91,8 @@ export default function AiProviders({
       const { key_configured, verified, capabilities: options, ...values } = provider;
       void key_configured;
       void verified;
-      const initial = updates[provider.id]?.draft ?? values;
-      setDraft(initial);
-      setInitialDraft(initial);
+      setDraft(values);
+      setInitialDraft(values);
       setPreset(presetFor(provider));
       setCapabilities(options);
     } else {
@@ -113,9 +111,9 @@ export default function AiProviders({
     setConfirmRemove(null);
   }
 
-  async function run(work: () => Promise<string>) {
+  async function run(work: () => Promise<string>, status = "Working…") {
     if (busy || disabled) return;
-    setBusy(true);
+    setPending(status);
     onBusyChange(true);
     setError("");
     setMessage("");
@@ -124,7 +122,7 @@ export default function AiProviders({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the provider.");
     } finally {
-      setBusy(false);
+      setPending("");
       onBusyChange(false);
     }
   }
@@ -150,6 +148,13 @@ export default function AiProviders({
   const modelChanged = !!saved && (saved.model !== draft?.model || saved.protocol !== draft?.protocol || saved.base_url !== draft?.base_url);
   const presetRequiresKey = ["claude", "gemini", "openai"].includes(preset);
   const validConnection = Boolean(draft?.base_url.trim() && (!presetRequiresKey || draft.api_key?.trim() || (hasSavedKey && !draft.clear_key)));
+  async function selectModel(current: ProviderDraft, model: string) {
+    const next = { ...current, model };
+    setDraft(next);
+    setCapabilities(null);
+    if (validConnection) setCapabilities(await getAiCapabilities(next));
+  }
+
   const restrictedThinking = Boolean(draft?.thinking_level && !levels.includes(draft.thinking_level)
     && (modelChanged || saved?.thinking_level !== draft.thinking_level));
   const invalidProviderSearch = draft?.search_mode === "provider" && !capabilities?.provider_search
@@ -217,8 +222,11 @@ export default function AiProviders({
       )}
 
       <Dialog open={draft !== null} onOpenChange={(open) => { if (!open && !busy) setDraft(null); }}>
-        {draft && connection && (
+        {draft && (
           <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto"
+            onEscapeKeyDown={(event) => {
+              if (event.target instanceof HTMLElement && event.target.matches("#provider-model[aria-expanded=true]")) event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               if (!editorTrigger.current?.isConnected) return;
               event.preventDefault();
@@ -227,22 +235,26 @@ export default function AiProviders({
             <DialogHeader className="pr-8 text-left">
               <DialogTitle>{setup ? "Set up AI features" : draft.id ? "Edit model provider" : "Add model provider"}</DialogTitle>
               <DialogDescription>{setup
-                ? "Choose a model provider and test its connection. Save settings turns on AI features."
-                : "Configure a model and its request settings. Select Save settings to keep your changes."}</DialogDescription>
+                ? "Choose a model provider and test its connection. Select Save to turn on AI features."
+                : "Configure a model and its request settings."}</DialogDescription>
             </DialogHeader>
             <form className="space-y-4" onSubmit={(event) => {
               event.preventDefault();
-              if (restrictedThinking || invalidProviderSearch || (setup && !tested)) return;
+              if (busy || disabled || restrictedThinking || invalidProviderSearch || (setup && !tested)) return;
               if (!draft.name.trim() || !draft.model.trim()) {
                 setMessage("");
                 setError("Enter a provider name and model.");
                 return;
               }
               if (editorDirty || tested || setup) {
-                onApply({ ...draft, verify: tested }, capabilities,
-                  Boolean(draft.api_key?.trim() || (hasSavedKey && !draft.clear_key)), setup);
+                void run(async () => {
+                  await onSave({ ...draft, verify: tested }, setup);
+                  setDraft(null);
+                  return "";
+                }, "Saving provider…");
+              } else {
+                setDraft(null);
               }
-              setDraft(null);
             }}>
               <fieldset disabled={busy || disabled} className="min-w-0 space-y-4">
                 <div className="space-y-2">
@@ -284,45 +296,45 @@ export default function AiProviders({
                     placeholder={hasSavedKey && !draft.clear_key ? "Key configured" : presetRequiresKey ? "Enter API key" : "Optional"}
                     value={draft.api_key ?? ""} onChange={(event) => {
                       setDraft({ ...draft, api_key: event.target.value, clear_key: false });
+                      setModels([]);
                       setCapabilities(null);
                     }} />
                   {hasSavedKey && (
                     <Label className="flex min-h-10 items-center gap-2">
-                      <input type="checkbox" checked={draft.clear_key ?? false} onChange={(event) => setDraft({ ...draft, clear_key: event.target.checked, api_key: "" })} />
+                      <input type="checkbox" checked={draft.clear_key ?? false} onChange={(event) => {
+                        setDraft({ ...draft, clear_key: event.target.checked, api_key: "" });
+                        setModels([]);
+                        setCapabilities(null);
+                      }} />
                       Remove saved key
                     </Label>
                   )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="provider-model">Model</Label>
-                  <Input id="provider-model" className="h-11" required maxLength={160} list="provider-models" value={draft.model}
-                    onChange={(event) => {
-                      setDraft({ ...draft, model: event.target.value });
-                      setCapabilities(null);
+                  <SearchablePicker id="provider-model" label="Model" className="h-11" required maxLength={160}
+                    value={draft.model} choices={[...new Set([...models, ...(draft.model ? [draft.model] : [])])]}
+                    placeholder="Search models or enter a model ID" searchKey={modelSearchKey}
+                    status={models.length === 0 ? "Find models from your provider, or enter a model ID." : undefined}
+                    onChange={(model) => {
+                      if (!model) return;
+                      void run(async () => {
+                        await selectModel(draft, model);
+                        return "";
+                      }, "Checking model options…");
                     }} />
-                  <datalist id="provider-models">{models.map((model) => <option value={model} key={model} />)}</datalist>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" disabled={!validConnection} onClick={() => void run(async () => {
-                      const available = await listAiModels(connection);
-                      setModels(available);
-                      if (!draft.model && available[0]) {
-                        const model = { ...draft, model: available[0] };
-                        setDraft(model);
-                        setCapabilities(await getAiCapabilities({ ...connection, model: model.model }));
-                      }
-                      return available.length ? `Found ${available.length} models.` : "Enter a model ID manually.";
-                    })}>Find models</Button>
-                    <Button type="button" variant="outline" disabled={!validConnection || !draft.model.trim()} onClick={() => void run(async () => {
-                      setCapabilities(await getAiCapabilities(connection));
-                      return "Model options updated.";
-                    })}>Check model options</Button>
-                  </div>
+                  <Button type="button" variant="outline" disabled={!validConnection} onClick={() => void run(async () => {
+                    const available = await listAiModels(draft);
+                    setModels(available);
+                    if (!draft.model && available[0]) await selectModel(draft, available[0]);
+                    return available.length ? `Found ${available.length} models.` : "Enter a model ID manually.";
+                  }, "Finding models…")}>Find models</Button>
                 </div>
                 <SettingsAccordion title="Advanced">
                   <div className="space-y-2">
                     <div className="flex items-center gap-1">
                       <Label htmlFor="provider-thinking">Thinking level</Label>
-                      <InfoTip label="thinking level">Use Check model options to list the levels offered by the selected model.</InfoTip>
+                      <InfoTip label="thinking level">Available thinking levels depend on the selected model.</InfoTip>
                     </div>
                     <select id="provider-thinking" className={selectClass} value={draft.thinking_level ?? ""} onChange={(event) => setDraft({
                       ...draft, thinking_level: event.target.value || null,
@@ -341,7 +353,7 @@ export default function AiProviders({
                         {preset === "native" ? "Web search is off for Ollama."
                           : capabilities?.provider_search ? "Uses the selected provider’s built-in search."
                           : capabilities ? "This model configuration does not offer web search."
-                          : "Check model options to see whether web search is available."}
+                          : "Select a model to check whether it supports web search."}
                       </InfoTip>
                     </div>
                     <FeatureSwitch label="Provider web search"
@@ -361,26 +373,26 @@ export default function AiProviders({
                   </div>
                 </SettingsAccordion>
                 {restrictedThinking && (
-                  <p className="text-sm text-destructive">Check model options or set Thinking level to Model default under Advanced.</p>
+                  <p className="text-sm text-destructive">Choose a supported thinking level or use Model default under Advanced.</p>
                 )}
                 {invalidProviderSearch && (
-                  <p className="text-sm text-destructive">Check model options or turn off Web search under Advanced.</p>
+                  <p className="text-sm text-destructive">Turn off Web search under Advanced for this model.</p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" disabled={!validConnection || !draft.model.trim() || restrictedThinking || invalidProviderSearch}
                     onClick={() => void run(async () => {
                       setPassedTest(null);
-                      await testAiProvider(connection);
+                      await testAiProvider(draft);
                       setPassedTest(testInput);
                       return "";
                     })}>Test configuration</Button>
                   <Button type="submit" disabled={restrictedThinking || invalidProviderSearch || (setup && !tested)}>
-                    Apply to draft
+                    Save
                   </Button>
                   <Button type="button" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
                 </div>
               </fieldset>
-              {busy && <p role="status" className="text-sm text-muted-foreground">Working…</p>}
+              {pending && <p role="status" className="text-sm text-muted-foreground">{pending}</p>}
               {tested && <p role="status" className="text-sm text-muted-foreground">Connection test passed.</p>}
               {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

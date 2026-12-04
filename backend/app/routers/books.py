@@ -16,6 +16,7 @@ from app.reading_log import log_reading_progress
 from app.services import author_names, obsidian
 from app.services.list_names import get_or_create_list
 from app.services.calibre_service import calibre_available, get_book_formats, remove_from_calibre, sync_metadata_to_calibre
+from app.services.catalog_matching import catalog_match_rank, search_text
 from app.services.ebook_storage import StorageBackend, discard_file, ebook_path, storage_backend, stored_ebook
 from app.services.integrations import integration_operation
 from app.services.open_library import get_best_match
@@ -139,6 +140,14 @@ def list_books(
         query += " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\'"
         term = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         params.extend([f"%{term}%", f"%{term}%"])
+        normalized = search_text(search)
+        if normalized:
+            conn.create_function(
+                "catalog_rank", 2,
+                lambda title, author: catalog_match_rank(normalized, title or "", (author or "",)),
+                deterministic=True,
+            )
+            query += " OR catalog_rank(title, author) > 0"
         isbn = search.replace("-", "").replace(" ", "").upper()
         if (len(isbn) == 13 and isbn.isdigit()) or (
             len(isbn) == 10 and isbn[:9].isdigit() and isbn[-1] in "0123456789X"

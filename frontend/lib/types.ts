@@ -40,6 +40,7 @@ export interface Book {
 
 export interface OpenLibraryResult {
   title: string;
+  subtitle?: string | null;
   author: string | null;
   isbn: string | null;
   year: number | null;

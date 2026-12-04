@@ -106,6 +106,7 @@ class BookResponse(BookBase):
 
 class OpenLibraryResult(BaseModel):
     title: str
+    subtitle: Optional[str] = None
     author: Optional[str] = None
     isbn: Optional[str] = None
     year: Optional[int] = None

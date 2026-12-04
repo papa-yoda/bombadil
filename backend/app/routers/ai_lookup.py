@@ -60,6 +60,10 @@ class ProviderUpdate(BaseModel):
     max_output_tokens: int | None = Field(None, gt=0, le=1_000_000)
 
 
+class ProviderSave(ProviderUpdate):
+    enable: bool = False
+
+
 class ProviderRemoval(BaseModel):
     id: int = Field(gt=0)
 
@@ -208,6 +212,12 @@ def _prompt_override(value: str | None, default: str) -> str | None:
 @router.put("/settings", response_model=LookupSettings)
 def save_settings(data: SettingsUpdate, conn: sqlite3.Connection = Depends(get_db)):
     conn.execute("BEGIN IMMEDIATE")
+    _write_settings(conn, data)
+    conn.commit()
+    return _public_settings(conn)
+
+
+def _write_settings(conn: sqlite3.Connection, data: SettingsUpdate) -> None:
     saved = _settings(conn)
     provider_id = data.active_provider_id or saved.active_provider_id
     enabled = saved.enabled if data.enabled is None else data.enabled
@@ -239,8 +249,6 @@ def save_settings(data: SettingsUpdate, conn: sqlite3.Connection = Depends(get_d
         (provider["model"] if provider else DEFAULT_AI_MODEL, provider is not None and provider["search_mode"] == "provider",
          prompt, similar_prompt, provider_id, lookup_provider_id, similar_provider_id, enabled),
     )
-    conn.commit()
-    return _public_settings(conn)
 
 
 def _provider_draft(data: ProviderUpdate, conn: sqlite3.Connection) -> ProviderConnection:
@@ -309,7 +317,7 @@ async def _validate_options(
 
 
 @router.post("/providers", response_model=SavedProviderSettings)
-async def save_provider(data: ProviderUpdate, conn: sqlite3.Connection = Depends(get_db)):
+async def save_provider(data: ProviderSave, conn: sqlite3.Connection = Depends(get_db)):
     provider = _provider_draft(data, conn)
     name = data.name.strip()
     if not name or not provider.model:
@@ -340,6 +348,8 @@ async def save_provider(data: ProviderUpdate, conn: sqlite3.Connection = Depends
         "UPDATE ai_lookup_settings SET active_provider_id = ?, model = ?, web_search = ? WHERE active_provider_id IS NULL",
         (data.id, provider.model, provider.search_mode == "provider"),
     )
+    if data.enable:
+        _write_settings(conn, SettingsUpdate(enabled=True, active_provider_id=data.id))
     conn.commit()
     return SavedProviderSettings(**_public_settings(conn).model_dump(), saved_provider_id=data.id)
 

@@ -13,6 +13,17 @@ from app.main import app
 
 
 class LibraryTest(unittest.TestCase):
+    def test_search_matches_a_title_and_author_in_the_same_query(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            database, "DB_PATH", str(Path(directory) / "search.sqlite")
+        ), TestClient(app) as client:
+            for title, author in [("Dune", "Frank Herbert"), ("Dune", "Another Author")]:
+                client.post("/api/books", json={"title": title, "author": author}).raise_for_status()
+            books = client.get("/api/books", params={"search": "dune frank herbert"}).raise_for_status().json()["books"]
+            self.assertEqual([(book["title"], book["author"]) for book in books], [("Dune", "Frank Herbert")])
+            partial = client.get("/api/books", params={"search": "Dun"}).raise_for_status().json()["books"]
+            self.assertEqual(len(partial), 2)
+
     def test_book_ebook_and_highlight_persist_after_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "reading_tracker.db"

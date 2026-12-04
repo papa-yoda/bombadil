@@ -123,7 +123,7 @@ function BookRow({ book, queueState, onClick, onQueue }: {
           <p className="mt-1 empty:hidden text-xs tabular-nums text-muted-foreground">
             {[book.year_published, book.pages ? `${book.pages.toLocaleString()} pp` : null, book.format].filter(Boolean).join(" · ")}
           </p>
-          <BookProgress book={book} />
+          <BookProgress book={book} showEmptyTrack />
         </div>
       </div>
       <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 gap-1.5 px-2 aria-disabled:opacity-60"

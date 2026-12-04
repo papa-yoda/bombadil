@@ -195,7 +195,7 @@ export default function ListsPage() {
                                 <span className="line-clamp-2 [overflow-wrap:anywhere] font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</span>
                               </button>
                               {book.author && <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>}
-                              <BookProgress book={book} />
+                              <BookProgress book={book} showEmptyTrack />
                             </div>
                           </div>
                         ))

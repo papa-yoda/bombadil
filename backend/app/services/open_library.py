@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 import httpx
+from app.services.catalog_matching import catalog_match_rank, search_text
 
 GENRE_MAP: dict[str, str] = {
     "fiction": "Fiction",
@@ -84,6 +85,7 @@ def _doc_to_result(doc: dict) -> dict:
     isbn = _extract_isbn(doc)
     return {
         "title": doc.get("title", ""),
+        "subtitle": doc.get("subtitle"),
         "author": (doc.get("author_name") or [None])[0],
         "isbn": isbn,
         "year": doc.get("first_publish_year"),
@@ -96,10 +98,21 @@ def _doc_to_result(doc: dict) -> dict:
 
 async def search_books(query: str, author: str | None = None, limit: int = 8) -> list[dict]:
     isbn = re.sub(r"[\s-]", "", query.upper())
+    is_isbn = bool(re.fullmatch(r"(?:[0-9]{13}|[0-9]{9}[0-9X])", isbn))
+    normalized_query = search_text(query)
+    if not normalized_query:
+        return []
+
+    # Require each word to match bibliographic metadata upstream so unrelated
+    # works don't use up the result window before we rank the returned records.
+    metadata_query = " AND ".join(
+        f'(title:"{word}" OR work_subtitle:"{word}" OR author:"{word}")'
+        for word in dict.fromkeys(normalized_query.split())
+    )
     params: dict[str, str | int] = {
-        **({"isbn": isbn} if re.fullmatch(r"(?:[0-9]{13}|[0-9]{9}[0-9X])", isbn) else {"q": query}),
+        **({"isbn": isbn} if is_isbn else {"q": metadata_query}),
         "limit": limit,
-        "fields": "title,author_name,isbn,first_publish_year,number_of_pages_median,subject,key,cover_i",
+        "fields": "title,subtitle,author_name,isbn,first_publish_year,number_of_pages_median,subject,key,cover_i",
     }
     if author:
         params["author"] = author
@@ -107,7 +120,16 @@ async def search_books(query: str, author: str | None = None, limit: int = 8) ->
         resp = await client.get("https://openlibrary.org/search.json", params=params)
         resp.raise_for_status()
         data = resp.json()
-    return [_doc_to_result(doc) for doc in data.get("docs", [])]
+    docs = data.get("docs", [])
+    if is_isbn:
+        return [_doc_to_result(doc) for doc in docs]
+    ranked = [
+        (catalog_match_rank(normalized_query, doc.get("title") or "", doc.get("author_name") or [],
+                            doc.get("subtitle") or ""), doc)
+        for doc in docs
+    ]
+    ranked.sort(key=lambda match: match[0], reverse=True)
+    return [_doc_to_result(doc) for rank, doc in ranked if rank]
 
 
 async def get_best_match(title: str, author: str | None = None) -> dict | None:
