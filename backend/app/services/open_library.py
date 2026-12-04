@@ -95,8 +95,9 @@ def _doc_to_result(doc: dict) -> dict:
 
 
 async def search_books(query: str, author: str | None = None, limit: int = 8) -> list[dict]:
+    isbn = re.sub(r"[\s-]", "", query.upper())
     params: dict[str, str | int] = {
-        "title": query,
+        **({"isbn": isbn} if re.fullmatch(r"(?:[0-9]{13}|[0-9]{9}[0-9X])", isbn) else {"q": query}),
         "limit": limit,
         "fields": "title,author_name,isbn,first_publish_year,number_of_pages_median,subject,key,cover_i",
     }

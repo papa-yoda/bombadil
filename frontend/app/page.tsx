@@ -1,14 +1,13 @@
 "use client";
 
 import { applyBookChange, useBookChanges } from "@/lib/bookChanges";
-import AddBookModal from "@/components/AddBookModal";
 import BookModal from "@/components/BookModal";
 import KanbanBoard from "@/components/KanbanBoard";
 import { Button } from "@/components/ui/button";
 import { getBook, getBooks, updateBookStatus } from "@/lib/api";
 import { Book } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Check, Plus, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 
@@ -44,15 +43,19 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
-  const addTrigger = useRef<HTMLButtonElement>(null);
   const [addedBookId, setAddedBookId] = useState<number | null>(null);
   const [toastClosing, setToastClosing] = useState(false);
   const [queueing, setQueueing] = useState(false);
   const [queueErrorId, setQueueErrorId] = useState<number | null>(null);
   const addedBook = books.find((book) => book.id === addedBookId);
 
-  useBookChanges((change) => setBooks((current) => applyBookChange(current, change)));
+  useBookChanges(change => {
+    setBooks(current => applyBookChange(current, change));
+    if ("book" in change && change.added) {
+      setToastClosing(false);
+      setAddedBookId(change.book.id);
+    }
+  });
 
   useEffect(() => {
     if (addedBookId === null || (queueing && !toastClosing)) return;
@@ -147,9 +150,6 @@ export default function HomePage() {
       </Suspense>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 md:px-6 md:py-4">
         <h1 className="font-[family-name:var(--font-serif)] text-4xl font-semibold leading-none tracking-tight lg:text-[2.75rem]">Home</h1>
-        <Button ref={addTrigger} size="sm" onClick={() => setAddOpen(true)} className="gap-1">
-          <Plus size={16} /> Add item
-        </Button>
       </div>
 
       <div
@@ -212,18 +212,6 @@ export default function HomePage() {
         />
       )}
 
-      {addOpen && (
-        <AddBookModal
-          onClose={() => setAddOpen(false)}
-          restoreFocus={() => addTrigger.current?.focus({ preventScroll: true })}
-          onAdded={(book) => {
-            setBooks((current) => applyBookChange(current, { book }));
-            setToastClosing(false);
-            setAddedBookId(book.id);
-            setAddOpen(false);
-          }}
-        />
-      )}
     </div>
   );
 }
