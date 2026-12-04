@@ -20,6 +20,7 @@ PYTHON = BACKEND / ".venv" / "bin" / "python"
 NEXT = FRONTEND / "node_modules" / "next" / "dist" / "bin" / "next"
 BACKEND_PORT = 8202
 FRONTEND_PORT = 3002
+ALL_INTERFACES = {"::", "0.0.0.0", "*"}
 BACKEND_URL = f"http://127.0.0.1:{BACKEND_PORT}"
 HTTP = build_opener(ProxyHandler({}))
 
@@ -68,19 +69,19 @@ def running(port, directory, command, setting):
     return owners.pop(), addresses.pop()
 
 
-def frontend_address(previous_address):
-    if address := os.environ.get("BOMBADIL_DEV_HOST") or previous_address:
-        return address
+def network_address():
     # Ask the kernel which local IPv4 address it would use. No packet is sent.
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as connection:
         try:
             connection.connect(("192.0.2.1", 9))
             return connection.getsockname()[0]
         except OSError:
-            return "127.0.0.1"
+            return None
 
 
 def frontend_url(address):
+    if address in ALL_INTERFACES:
+        address = "localhost"
     host = f"[{address}]" if ":" in address else address
     return f"http://{host}:{FRONTEND_PORT}"
 
@@ -118,8 +119,9 @@ def reconcile():
 
     backend_pid, _ = read_backend()
     frontend_pid, previous_address = read_frontend()
-    host = frontend_address(previous_address).strip("[]")
-    existing_url = frontend_url(previous_address.strip("[]")) if previous_address else None
+    host = (os.environ.get("BOMBADIL_DEV_HOST") or "::").strip("[]")
+    existing_address = previous_address.strip("[]") if previous_address else None
+    existing_url = frontend_url(existing_address) if existing_address else None
     launch_url = frontend_url(host)
 
     if backend_pid and frontend_pid:
@@ -173,6 +175,10 @@ def reconcile():
         raise
 
     print(f"Frontend: {existing_url if frontend_pid else launch_url}\nBackend:  {BACKEND_URL}")
+    active_address = existing_address if frontend_pid else host
+    if active_address in ALL_INTERFACES:
+        if (address := network_address()) and not address.startswith("127."):
+            print(f"Frontend (network): {frontend_url(address)}")
     print(f"Logs for servers started by this script: {frontend_log}, {backend_log}")
 
 

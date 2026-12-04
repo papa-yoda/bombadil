@@ -4,7 +4,7 @@ Install Python 3.11 or later and Node.js 20.
 
 On Linux, once the dependencies below are installed, you can start both live-reload servers with `./scripts/dev` from the checkout root. It uses frontend port 3002, backend port 8202, and the development database at `backend/data/dev/reading_tracker.db`. It starts any missing server and asks before restarting a running pair.
 
-The launcher prints the frontend URL and log paths. Set `BOMBADIL_DEV_HOST=127.0.0.1` to bind a new frontend to loopback. Without an override, it reuses the running frontend’s address or picks the machine’s default IPv4 address.
+The frontend listens on all interfaces by default, so you can open http://localhost:3002 or use the network URL printed by the launcher. Set `BOMBADIL_DEV_HOST=127.0.0.1 ./scripts/dev` to bind the frontend to loopback when starting or restarting it. The launcher also prints the log paths.
 
 For manual startup, run the backend and frontend commands in separate terminals from the checkout root.
 
