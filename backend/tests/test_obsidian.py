@@ -43,7 +43,8 @@ class ObsidianTest(unittest.TestCase):
             conn.executescript(database.SCHEMA_PATH.read_text())
             conn.execute("INSERT INTO books (title, author) VALUES ('Book', 'Author')")
             conn.execute(
-                "INSERT INTO highlights (book_id, quote, source) VALUES (1, 'First', 'manual'), (1, 'Second', 'manual')"
+                "INSERT INTO highlights (book_id, quote, source, location, note) VALUES "
+                "(1, 'First', 'manual', 'Preface · Page 10', 'My annotation'), (1, 'Second', 'manual', NULL, NULL)"
             )
             config = obsidian.ExportSettings(enabled=True, root_folder=directory)
             conn.execute("INSERT INTO obsidian_settings (id, config) VALUES (1, ?)", (config.model_dump_json(),))
@@ -53,7 +54,12 @@ class ObsidianTest(unittest.TestCase):
     def check_stable_export_formats(self, conn, vault, config):
         obsidian.reconcile(conn)
         note = vault / "Author/Book.md"
-        note.write_text(note.read_text().replace("First”\n\n", "First”\n\n^old-id\n\n") + "Personal text.\n")
+        personal_text = "“A personal quotation”\n\nPersonal text.\n"
+        note.write_text(
+            "# Book\n\nBy Author\n\n"
+            "> “First”\n> \t— *Preface* · Page 10\n>\n> - Note: My annotation\n\n^old-id\n\n"
+            "> “Second”\n\n" + personal_text
+        )
         previous = {}
         for block_format in ("obsidian", "logseq", None, "logseq", "obsidian"):
             config.add_stable_id = block_format is not None
@@ -64,12 +70,15 @@ class ObsidianTest(unittest.TestCase):
             content = note.read_text()
             self.assertEqual(content.count("“First”"), 1)
             self.assertEqual(content.count("“Second”"), 1)
-            self.assertTrue(content.endswith("Personal text.\n"))
+            self.assertTrue(content.endswith(personal_text))
             self.assertNotIn("^old-id", content)
             self.assertEqual(content.count("  id:: "), 2 if block_format == "logseq" else 0)
             self.assertEqual(content.count("^highlight-"), 2 if block_format == "obsidian" else 0)
             if block_format == "obsidian":
-                self.assertIn("\n\n^highlight-1\n\n", content)
+                self.assertIn(
+                    "\n“First”\n\t— *Preface* · Page 10\n^highlight-1\n\n- Note: My annotation\n\n", content,
+                )
+                self.assertIn("\n“Second”\n^highlight-2\n\n", content)
             if block_format in previous:
                 self.assertEqual(content, previous[block_format])
             previous[block_format] = content
@@ -99,8 +108,9 @@ class ObsidianTest(unittest.TestCase):
             self.assertEqual(
                 content,
                 "# Original\n\nBy Old Author\n\n"
-                "> “A quote on two lines”\n> \t— *Chapter 3* · Page 57\n>\n"
-                "> - Note: A comment\n> - Source: https://example.org/book\n\n",
+                "“A quote on two lines”\n\t— *Chapter 3* · Page 57\n\n"
+                "- Note: A comment\n- Source: https://example.org/book\n\n"
+                f"{obsidian.PLAIN_END}\n\n",
             )
             note.write_text("Personal introduction.\n" + note.read_text() + "Personal ending.\n")
             original_entry, = client.get(manifest_url, headers=reader).raise_for_status().json()["notes"]
@@ -109,7 +119,7 @@ class ObsidianTest(unittest.TestCase):
             self.eventually(lambda: "# Revised" in note.read_text())
             content = note.read_text()
             self.assertIn("By New Author", content)
-            self.assertIn("> “A quote on two lines”\n> \t— *Chapter 3* · Page 57\n", content)
+            self.assertIn("\n“A quote on two lines”\n\t— *Chapter 3* · Page 57\n", content)
             self.assertTrue(content.startswith("Personal introduction.\n"))
             self.assertTrue(content.endswith("Personal ending.\n"))
             self.assertFalse((vault / "New Author").exists())
@@ -122,7 +132,7 @@ class ObsidianTest(unittest.TestCase):
 
             client.put(highlight_url, json={"quote": "Edited quote", "note": None}).raise_for_status()
             self.eventually(lambda: "“Edited quote”" in note.read_text())
-            self.assertIn("> “Edited quote”\n\n", note.read_text())
+            self.assertIn("\n“Edited quote”\n\n", note.read_text())
             client.delete(highlight_url).raise_for_status()
             self.eventually(lambda: "Edited quote" not in note.read_text())
             self.assertEqual(client.get(manifest_url, headers=reader).raise_for_status().json()["notes"], [])
@@ -199,17 +209,25 @@ class ObsidianTest(unittest.TestCase):
             target = source.parent / "Author/Second book.md"
             target.parent.mkdir()
             target.write_text("Unrelated vault note.\n")
-            self.assertTrue(client.post(f"{settings}/sync").raise_for_status().json()["errors"])
+            partial = client.post(f"{settings}/sync").raise_for_status().json()
+            self.assertTrue(partial["synced_at"])
+            self.assertTrue(partial["errors"])
+            self.assertEqual(partial["successful_paths"], ["Author/First book.md"])
+            self.assertEqual(client.get(settings).raise_for_status().json(), partial)
             self.assertEqual(source.read_text(), original)
             self.assertEqual(target.read_text(), "Unrelated vault note.\n")
 
             target.unlink()
-            self.assertEqual(client.post(f"{settings}/sync").raise_for_status().json()["errors"], [])
+            completed = client.post(f"{settings}/sync").raise_for_status().json()
+            self.assertEqual(completed["errors"], [])
+            self.assertEqual(completed["successful_paths"], ["Author/First book.md", "Author/Second book.md"])
             self.assertEqual(source.read_text(), "Introduction\nEnding\n")
             self.assertIn("“Quote from First book”", (target.parent / "First book.md").read_text())
             self.assertIn("“Quote from Second book”", target.read_text())
             mtime = target.stat().st_mtime_ns
-            self.assertEqual(client.post(f"{settings}/sync").raise_for_status().json()["errors"], [])
+            unchanged = client.post(f"{settings}/sync").raise_for_status().json()
+            self.assertEqual(unchanged["errors"], [])
+            self.assertEqual(unchanged["successful_paths"], completed["successful_paths"])
             self.assertEqual(target.stat().st_mtime_ns, mtime)
 
     def test_retiring_missing_note_preserves_directory_with_hidden_file(self):

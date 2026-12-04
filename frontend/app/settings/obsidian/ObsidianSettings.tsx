@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import FeatureSwitch from "../_components/FeatureSwitch";
 import FeatureCard from "../_components/FeatureCard";
 import { useSettingsSave } from "../_components/SettingsSave";
@@ -16,7 +16,7 @@ type Config = {
   add_stable_id: boolean;
   stable_id_format: "obsidian" | "logseq";
 };
-type SyncState = { config: Config; synced_at: string | null; errors: string[] };
+type SyncState = { config: Config; synced_at: string | null; errors: string[]; successful_paths: string[] };
 
 class ExportRequestError extends Error {
   constructor(readonly status: number, message: string) {
@@ -64,6 +64,7 @@ export default function ObsidianSettings() {
   const [config, setConfig] = useState<Config>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [validation, setValidation] = useState<{ config: Config; error?: string }>();
   const [setup, setSetup] = useState<string | null>(null);
   const [setupError, setSetupError] = useState("");
@@ -72,6 +73,8 @@ export default function ObsidianSettings() {
   const needsValidation = !!config && (config.enabled ||
     (!!config.root_folder && config.root_folder !== saved?.config.root_folder));
   const validationError = validation && validation.config === config ? validation.error ?? "" : "";
+  const errors = saved?.errors ?? [];
+  const successfulPaths = saved?.successful_paths ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,16 +84,27 @@ export default function ObsidianSettings() {
     }).catch((err) => {
       if (!controller.signal.aborted) setError(message(err));
     });
-    const interval = window.setInterval(() => {
-      request<SyncState>("", "GET", undefined, controller.signal).then(({ synced_at, errors }) => {
-        setSaved((current) => current && { ...current, synced_at, errors });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => {
+      request<SyncState>("", "GET", undefined, controller.signal).then(({ synced_at, errors, successful_paths }) => {
+        if (controller.signal.aborted) return;
+        setSaved((current) => {
+          if (!current || (current.synced_at && (!synced_at || current.synced_at > synced_at))) return current;
+          return { ...current, synced_at, errors, successful_paths };
+        });
       }).catch(() => undefined);
-    }, 15000);
+    };
+    if (statusOpen) refresh();
+    const interval = window.setInterval(refresh, 15000);
     return () => {
       controller.abort();
       window.clearInterval(interval);
     };
-  }, []);
+  }, [statusOpen]);
 
   useEffect(() => {
     if (!config || !dirty || !needsValidation) return;
@@ -251,24 +265,42 @@ export default function ObsidianSettings() {
         </div>
       </div>
       <div id="obsidian-sync" className="space-y-2 border-t pt-2">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1">
-              <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">Automated sync</span>
-              <FeatureSwitch label="Automated sync" checked={config.automated} disabled={busy}
-                onChange={automated => setConfig({ ...config, automated })} />
-            </div>
-            <Button type="button" variant="outline" className="min-h-11 shrink-0 px-2" disabled={dirty || busy || !saved?.config.enabled}
-              onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="text-sm font-medium">Automated sync</span>
+            <FeatureSwitch label="Automated sync" checked={config.automated} disabled={busy}
+              onChange={automated => setConfig({ ...config, automated })} />
           </div>
-          <p role="status" className="text-sm text-muted-foreground">
-            {saved?.synced_at ? `Last attempt ${new Date(saved.synced_at).toLocaleString()}` : "No sync yet"}
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="min-h-11 px-2" disabled={dirty || busy || !saved?.config.enabled}
+              onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
+            <Dialog open={statusOpen} onOpenChange={setStatusOpen}>
+              <DialogTrigger asChild>
+                <Button type="button" variant="outline" className="min-h-11 px-2">
+                  Sync status {errors.length > 0 && <span className="text-destructive">· {errors.length} {errors.length === 1 ? "issue" : "issues"}</span>}
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-h-[80dvh] overflow-y-auto">
+                <DialogTitle>Markdown sync status</DialogTitle>
+                <DialogDescription>
+                  {saved?.synced_at ? <>Last sync <time dateTime={saved.synced_at}>{new Date(saved.synced_at).toLocaleString()}</time></> : "No sync yet"}
+                </DialogDescription>
+                {errors.length > 0 && <ul aria-label="Sync errors" className="divide-y text-sm text-destructive [overflow-wrap:anywhere]">
+                  {errors.map(item => <li key={item} className="py-2">{item}</li>)}
+                </ul>}
+                <details className="border-t pt-3 text-sm">
+                  <summary className="cursor-pointer font-medium">{successfulPaths.length} successful</summary>
+                  {successfulPaths.length > 0 ? (
+                    <ul className="mt-2 divide-y text-muted-foreground [overflow-wrap:anywhere]">
+                      {successfulPaths.map(path => <li key={path} className="py-2">{path}</li>)}
+                    </ul>
+                  ) : <p className="mt-2 text-muted-foreground">No successful syncs yet.</p>}
+                </details>
+              </DialogContent>
+            </Dialog>
+          </div>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {!!saved?.errors.length && <ul role="alert" className="list-inside list-disc text-sm text-destructive">
-          {saved.errors.map((item) => <li key={item}>{item}</li>)}
-        </ul>}
       </div>
     </FeatureCard>
     </>

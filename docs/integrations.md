@@ -45,9 +45,9 @@ BOMBADIL_OBSIDIAN_VAULT_HOST=/path/to/your/vault \
 
 In **Settings → Highlight Export → Markdown files**, set **Export folder** to an absolute path on the Bombadil server, such as `/obsidian-vault/Highlights` with the Compose override. The folder must be within the configured server locations or the optional `BOMBADIL_OBSIDIAN_VAULT`. Bombadil creates missing folders during sync. Keep journals and other writing in sibling folders in your vault.
 
-Bombadil writes one note per book at `Author/Book Title.md`. Highlights appear as Markdown blockquotes with the chapter and page when available. Personal annotations and source URLs appear below the quote.
+Bombadil writes one note per book at `Author/Book Title.md`. Highlights appear as plain paragraphs with an indented chapter and page line when available. Personal annotations and source URLs appear below the quote. A hidden Markdown comment marks the end of the plain export so that sync preserves any personal quotations that follow it.
 
-Enable **Add stable ID** to reference individual highlights. Choose **Obsidian** for blockquote embeds such as `![[Book Title#^highlight-42]]`, or **Logseq** for list blocks with UUIDs that you can reference with `((uuid))`. The next sync applies your choice. Changing formats or turning IDs off can break existing block links and embeds. If Obsidian previously assigned an ID to a highlight, update the link to use Bombadil’s ID after syncing.
+Enable **Add stable ID** to reference individual highlights. Choose **Obsidian** to place the ID directly below the quote or citation for embeds such as `![[Book Title#^highlight-42]]`, or **Logseq** for list blocks with UUIDs that you can reference with `((uuid))`. The next sync applies your choice and updates existing blockquote exports. Changing formats or turning IDs off can break existing block links and embeds. If Obsidian previously assigned an ID to a highlight, update the link to use Bombadil’s ID after syncing.
 
 When upgrading an older export, sync replaces legacy section comments and generated highlight headings. Existing Logseq UUIDs are available when you select Logseq and the original export namespace is still in the database.
 

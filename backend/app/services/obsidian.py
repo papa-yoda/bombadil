@@ -21,15 +21,22 @@ from app.services.integrations import allowed_roots
 
 START = "<!-- bombadil:highlights:start -->"
 END = "<!-- bombadil:highlights:end -->"
+PLAIN_END = "<!-- bombadil:export:end -->"
 SECTION = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?:\r?\n|$)", re.M | re.S)
 MARKERS = re.compile(r"^(?:" + re.escape(START) + "|" + re.escape(END) + r")\r?$", re.M)
+# A generated section uses one format throughout, including when reading legacy exports.
 EXPORT_SECTION = re.compile(
     r"^# [^\r\n]+\r?\n\r?\nBy [^\r\n]+\r?\n\r?\n"
-    r"(?P<highlights>(?:(?:> “[^\r\n]*”\r?\n(?:> \t— [^\r\n]+\r?\n)?"
+    r"(?P<highlights>(?:“[^\r\n]*”\r?\n(?:\t— [^\r\n]+\r?\n)?"
+    r"(?:\^[a-zA-Z0-9-]+\r?\n)?(?:\r?\n(?:- Note: [^\r\n]*\r?\n"
+    r"(?:- Source: [^\r\n]*\r?\n)?|- Source: [^\r\n]*\r?\n))?\r?\n)+"
+    rf"{re.escape(PLAIN_END)}(?:\r?\n|$)(?:\r?\n)?"
+    r"|(?:> “[^\r\n]*”\r?\n(?:> \t— [^\r\n]+\r?\n)?"
     r"(?:>\r?\n)?(?:> - Note: [^\r\n]*\r?\n)?(?:> - Source: [^\r\n]*\r?\n)?"
-    r"\r?\n(?:\^[a-zA-Z0-9-]+\r?\n\r?\n)?)"
+    r"\r?\n(?:\^[a-zA-Z0-9-]+\r?\n\r?\n)?)+"
     r"|(?:- “[^\r\n]*\r?\n  id:: [0-9a-f-]{36}\r?\n"
-    r"(?:  - Note: [^\r\n]*\r?\n)?(?:  - Source: [^\r\n]*\r?\n)?\r?\n))*)",
+    r"(?:  - Note: [^\r\n]*\r?\n)?(?:  - Source: [^\r\n]*\r?\n)?\r?\n)+"
+    r")?",
     re.M,
 )
 
@@ -137,17 +144,20 @@ def render(rows: list[sqlite3.Row], block_format: str | None, namespace: UUID | 
                 if row[field]:
                     lines.append(f"  - {label}: {markdown_line(row[field])}")
         else:
-            lines.append(f"> {quote}")
+            lines.append(quote)
             if citation:
-                lines.append(f"> \t— {citation}")
+                lines.append(f"\t— {citation}")
+            if block_format == "obsidian":
+                lines.append(f'^highlight-{row["id"]}')
             if row["note"] or row["source_url"]:
-                lines.append(">")
+                lines.append("")
             for field, label in (("note", "Note"), ("source_url", "Source")):
                 if row[field]:
-                    lines.append(f"> - {label}: {markdown_line(row[field])}")
-            if block_format == "obsidian":
-                lines.extend(["", f'^highlight-{row["id"]}'])
+                    lines.append(f"- {label}: {markdown_line(row[field])}")
         lines.append("")
+    if namespace is None:
+        # Plain quotes can look identical to personal text that follows the export.
+        lines.extend([PLAIN_END, ""])
     return render_header(rows[0]) + "\n".join([*lines, ""])
 
 
@@ -317,6 +327,7 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
         if not config.enabled or (automatic and not config.automated):
             return
         errors = []
+        successful_paths = []
         try:
             root = export_folder(config.root_folder)
             with conn:
@@ -371,6 +382,8 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
                                 ON CONFLICT(vault, path) DO UPDATE SET active = excluded.active
                                 """, (str(root), relative, not keep_empty))
                         conn.commit()
+                        if managed is not None:
+                            successful_paths.append(relative)
                     except (OSError, ValueError) as exc:
                         errors.append(f"{relative} — {exc}")
         except (OSError, ValueError) as exc:
@@ -379,8 +392,8 @@ def reconcile(conn: sqlite3.Connection, *, automatic: bool = False) -> None:
             conn.execute("UPDATE obsidian_settings SET config = json_set(config, '$.synced_folder', ?) WHERE id = 1",
                          (str(root),))
         conn.execute(
-            "UPDATE obsidian_settings SET synced_at = ?, errors = ? WHERE id = 1",
-            (datetime.now(timezone.utc).isoformat(), json.dumps(errors)),
+            "UPDATE obsidian_settings SET synced_at = ?, errors = ?, successful_paths = ? WHERE id = 1",
+            (datetime.now(timezone.utc).isoformat(), json.dumps(errors), json.dumps(successful_paths)),
         )
         conn.commit()
 

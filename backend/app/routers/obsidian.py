@@ -20,11 +20,12 @@ router = APIRouter(
 
 
 def state(conn: sqlite3.Connection) -> dict:
-    row = conn.execute("SELECT synced_at, errors FROM obsidian_settings WHERE id = 1").fetchone()
+    row = conn.execute("SELECT synced_at, errors, successful_paths FROM obsidian_settings WHERE id = 1").fetchone()
     return {
         "config": obsidian.settings(conn),
         "synced_at": row["synced_at"] if row else None,
         "errors": json.loads(row["errors"]) if row else [],
+        "successful_paths": json.loads(row["successful_paths"]) if row else [],
     }
 
 
