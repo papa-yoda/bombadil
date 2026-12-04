@@ -80,7 +80,9 @@ export default function AiProviders({
   const testInput = connection ? JSON.stringify({ ...connection, name: undefined, verify: undefined }) : null;
   const tested = passedTest !== null && passedTest === testInput;
   const editorDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(initialDraft);
-  useSettingsSave("05-provider-editor", editorDirty, editorDirty, async () => {});
+  useSettingsSave("05-provider-editor", {
+    label: "Model provider", dirty: false, editing: editorDirty, busy: draft !== null,
+  });
 
   function edit(provider?: AiProvider, enable = false) {
     setSetup(enable);
@@ -225,8 +227,8 @@ export default function AiProviders({
             <DialogHeader className="pr-8 text-left">
               <DialogTitle>{setup ? "Set up AI features" : draft.id ? "Edit model provider" : "Add model provider"}</DialogTitle>
               <DialogDescription>{setup
-                ? "Choose a model provider, then test its connection."
-                : "Configure a model and its request settings."}</DialogDescription>
+                ? "Choose a model provider and test its connection. Save settings turns on AI features."
+                : "Configure a model and its request settings. Select Save settings to keep your changes."}</DialogDescription>
             </DialogHeader>
             <form className="space-y-4" onSubmit={(event) => {
               event.preventDefault();
@@ -373,7 +375,7 @@ export default function AiProviders({
                       return "";
                     })}>Test configuration</Button>
                   <Button type="submit" disabled={restrictedThinking || invalidProviderSearch || (setup && !tested)}>
-                    {setup ? "Finish setup" : "Apply provider"}
+                    Apply to draft
                   </Button>
                   <Button type="button" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
                 </div>

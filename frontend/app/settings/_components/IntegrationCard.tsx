@@ -87,14 +87,27 @@ export default function IntegrationCard({
     setFlow(null);
   }
 
-  useSettingsSave("20-calibre-folder", dirty, busy || flow !== null, async () => {
-    const updated = await saveIntegration(id, folder, enabled);
-    setSettings(updated);
-    setEnabled(updated.enabled);
-    setFolder(updated.folder);
-    await onSaved?.();
+  useSettingsSave("20-calibre-folder", {
+    label: name, dirty, busy: busy || flow !== null, editing: flow !== null && selection !== null,
+    validationField: enabled ? "calibre-choose-database" : id,
+    validate: async () => {
+      if (!enabled && (!folderChanged || !effectiveFolder)) return;
+      const result = await checkIntegrationFolder(id, folder);
+      if (!result.readable) throw new Error("Choose a readable Calibre library containing metadata.db.");
+    },
+    save: async () => {
+      const updated = await saveIntegration(id, folder, enabled);
+      setSettings(updated);
+      setEnabled(updated.enabled);
+      setFolder(updated.folder);
+      await onSaved?.();
+    },
+    discard: () => {
+      setEnabled(settings.enabled);
+      setFolder(settings.folder);
+      setError("");
+    },
   });
-  useSettingsSave("21-calibre-wizard", flow !== null && selection !== null, false, async () => {});
 
   return (
     <>
@@ -116,7 +129,8 @@ export default function IntegrationCard({
                 <p className="text-sm text-muted-foreground">{folder === null ? "Deployment default" : folderChanged ? "Unsaved selection" : "Saved selection"}</p>
               )}
             </div>
-            <Button type="button" variant="outline" onClick={() => start("change")}>Choose database</Button>
+            {dirty && <p className="text-sm text-muted-foreground">Select Save settings to apply the Calibre library changes.</p>}
+            <Button id="calibre-choose-database" type="button" variant="outline" onClick={() => start("change")}>Choose database</Button>
             {folderChanged && <Button type="button" variant="ghost" onClick={() => setFolder(settings.folder)}>Cancel folder change</Button>}
             {typeof children === "function" ? children(Boolean(effectiveFolder)) : children}
           </>
@@ -127,7 +141,7 @@ export default function IntegrationCard({
           <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
             <DialogHeader className="pr-8 text-left">
               <DialogTitle>{flow === "setup" ? "Set up Calibre library" : "Change Calibre database"}</DialogTitle>
-              <DialogDescription>Browse the Bombadil server or enter the absolute path to metadata.db.</DialogDescription>
+              <DialogDescription>Browse for metadata.db. Applying your selection adds it to the changes in Save settings.</DialogDescription>
             </DialogHeader>
             {selection ? (
               <div className="space-y-2 rounded-md border p-3 text-sm">
@@ -161,7 +175,7 @@ export default function IntegrationCard({
                     setError("");
                   }}>Change database</Button>
                   {access?.readable ? (
-                    <Button type="button" onClick={finish}>{flow === "setup" ? "Finish setup" : "Apply database"}</Button>
+                    <Button type="button" onClick={finish}>Apply to draft</Button>
                   ) : (
                     <Button type="button" disabled={busy} onClick={() => void run(async () => {
                       const result = await checkIntegrationFolder(id, selection.folder);

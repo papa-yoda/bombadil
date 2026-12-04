@@ -22,7 +22,7 @@ export default function PromptEditor({
   const [draft, setDraft] = useState(value);
 
   const dirty = open && draft !== value;
-  useSettingsSave(id, dirty, dirty, async () => {});
+  useSettingsSave(id, { label: title, dirty: false, editing: dirty, busy: open });
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -55,7 +55,7 @@ export default function PromptEditor({
           <Button type="button" onClick={() => {
             if (dirty) onApply(draft);
             setOpen(false);
-          }}>Apply prompt</Button>
+          }}>Apply to draft</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

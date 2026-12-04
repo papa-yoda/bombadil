@@ -14,9 +14,13 @@ const options: { value: ThemePreference; label: string }[] = [
 export default function AppearanceSettings() {
   const { preference, setPreference } = useTheme();
   const [draft, setDraft] = useState<ThemePreference | null>(null);
-  useSettingsSave("50-appearance", draft !== null && draft !== preference, false, async () => {
-    if (draft) setPreference(draft);
-    setDraft(null);
+  useSettingsSave("50-appearance", {
+    label: "Appearance", dirty: draft !== null && draft !== preference,
+    save: async () => {
+      if (draft) setPreference(draft);
+      setDraft(null);
+    },
+    discard: () => setDraft(null),
   });
 
   return (

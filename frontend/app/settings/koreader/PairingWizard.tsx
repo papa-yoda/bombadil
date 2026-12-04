@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,12 +9,9 @@ import {
   approveKOReaderPairing, checkKOReaderPairing, createKOReaderPairingCode, getKOReaderPairingRequests,
   type KOReaderDevice, type KOReaderPairingRequest,
 } from "@/lib/api";
+import { isLoopbackAddress, ReaderAddressGuidance, useReaderAddress } from "./readerAddress";
 
 type Permissions = Pick<KOReaderDevice, "ebook_delivery" | "highlight_uploads">;
-
-const pluginPath = "/api/koreader";
-const subscribe = () => () => {};
-const getPluginAddress = () => window.location.origin + pluginPath;
 
 export default function PairingWizard({ onClose, onVerified, onApply }: {
   onClose: () => void;
@@ -31,7 +28,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const address = useSyncExternalStore(subscribe, getPluginAddress, () => pluginPath);
+  const address = useReaderAddress("/api/koreader");
   const server = (serverOverride ?? address).trim().replace(/\/+$/, "");
   const validServer = /^https?:\/\/[a-zA-Z0-9.\[\]:-]+\/api\/koreader$/.test(server);
 
@@ -70,7 +67,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
         <DialogHeader className="pr-8 text-left">
           <DialogTitle>Pair a KOReader device</DialogTitle>
           <DialogDescription>{reader
-            ? "Connection verified. Choose which features to enable for this reader."
+            ? "Connection verified. Choose features for this reader, then select Save settings to apply them."
             : "Start pairing on the reader, then approve its request here."}</DialogDescription>
         </DialogHeader>
         {reader ? (
@@ -93,6 +90,9 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
               <Label htmlFor="plugin-server-address">Server address for the reader</Label>
               <Input id="plugin-server-address" type="url" value={serverOverride ?? address}
                 onChange={(event) => setServerOverride(event.target.value)} />
+              {isLoopbackAddress(server) && <ReaderAddressGuidance>
+                Enter that full address here, including /api/koreader, before downloading the plugin.
+              </ReaderAddressGuidance>}
               <p className="text-sm text-muted-foreground">
                 For a self-signed certificate, use your server’s LAN address over HTTP on trusted Wi-Fi.
               </p>
@@ -150,7 +150,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
           {reader && (
-            <Button type="button" onClick={() => onApply(reader.id, permissions)}>Finish setup</Button>
+            <Button type="button" onClick={() => onApply(reader.id, permissions)}>Apply to draft</Button>
           )}
         </div>
       </DialogContent>

@@ -23,10 +23,14 @@ export default function EbookStorage() {
     return () => { active = false; };
   }, []);
 
-  useSettingsSave("30-storage", target !== null, false, async () => {
-    if (!target) return;
-    setSettings(await setEbookStorage(target.backend, target.allowUnavailable));
-    setTarget(null);
+  useSettingsSave("30-storage", {
+    label: "Ebook storage", dirty: target !== null,
+    save: async () => {
+      if (!target) return;
+      setSettings(await setEbookStorage(target.backend, target.allowUnavailable));
+      setTarget(null);
+    },
+    discard: () => setTarget(null),
   });
 
   if (!settings) return error

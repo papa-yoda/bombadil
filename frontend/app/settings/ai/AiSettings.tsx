@@ -46,39 +46,57 @@ export default function AiSettings() {
     ...(settings?.providers ?? []).filter(({ id }) => !removals.includes(id)).map((provider) => updates[provider.id]?.provider ?? provider),
     ...Object.values(updates).filter(({ provider }) => provider.id < 0).map(({ provider }) => provider),
   ];
-  useSettingsSave("10-ai", preferenceChanges || Object.keys(updates).length > 0 || removals.length > 0, providerBusy, async () => {
-    if (!settings) return;
-    if (settings.enabled && providers.length === 0) throw new Error("Add a model provider to enable AI Integration.");
-    let next = settings;
-    for (const { draft, provider } of Object.values(updates)) {
-      const result = await saveAiProvider({ ...draft, id: provider.id > 0 ? provider.id : undefined });
-      const id = result.saved_provider_id ?? (provider.id > 0 ? provider.id : null);
-      if (id === null) throw new Error("Could not identify the new model provider.");
-      next = {
-        ...next,
-        providers: result.providers,
-        active_provider_id: next.active_provider_id === provider.id ? id : next.active_provider_id,
-        lookup_provider_id: next.lookup_provider_id === provider.id ? id : next.lookup_provider_id,
-        similar_provider_id: next.similar_provider_id === provider.id ? id : next.similar_provider_id,
-      };
-      setSettings(next);
-      setUpdates((current) => {
-        const remaining = { ...current };
-        delete remaining[provider.id];
-        return remaining;
-      });
-    }
-    if (JSON.stringify(preferences(next)) !== JSON.stringify(savedPreferences)) {
-      next = await saveAiLookupSettings(preferences(next));
-      setSettings(next);
-      setSavedPreferences(preferences(next));
-    }
-    for (const id of removals) {
-      const result = await removeAiProvider(id);
-      setSettings(result);
-      setSavedPreferences(preferences(result));
-      setRemovals((remaining) => remaining.filter((item) => item !== id));
-    }
+  useSettingsSave("10-ai", {
+    label: "AI Integration", dirty: preferenceChanges || Object.keys(updates).length > 0 || removals.length > 0,
+    busy: providerBusy,
+    blocker: settings?.enabled && providers.length === 0 ? {
+      field: "model-providers", message: "Add a model provider to enable AI Integration.",
+    } : undefined,
+    save: async (reportSaved) => {
+      if (!settings) return;
+      let next = settings;
+      let baseline = savedPreferences;
+      for (const { draft, provider } of Object.values(updates)) {
+        const result = await saveAiProvider({ ...draft, id: provider.id > 0 ? provider.id : undefined });
+        const id = result.saved_provider_id ?? (provider.id > 0 ? provider.id : null);
+        if (id === null) throw new Error("Could not identify the new model provider.");
+        baseline = preferences(result);
+        setSavedPreferences(baseline);
+        next = {
+          ...next,
+          providers: result.providers,
+          active_provider_id: next.active_provider_id === provider.id ? id : next.active_provider_id,
+          lookup_provider_id: next.lookup_provider_id === provider.id ? id : next.lookup_provider_id,
+          similar_provider_id: next.similar_provider_id === provider.id ? id : next.similar_provider_id,
+        };
+        setSettings(next);
+        setUpdates((current) => {
+          const remaining = { ...current };
+          delete remaining[provider.id];
+          return remaining;
+        });
+        reportSaved(`provider ${provider.name}`);
+      }
+      if (JSON.stringify(preferences(next)) !== JSON.stringify(baseline)) {
+        next = await saveAiLookupSettings(preferences(next));
+        setSettings(next);
+        setSavedPreferences(preferences(next));
+        reportSaved("preferences");
+      }
+      for (const id of removals) {
+        const name = next.providers.find((provider) => provider.id === id)?.name;
+        next = await removeAiProvider(id);
+        setSettings(next);
+        setSavedPreferences(preferences(next));
+        setRemovals((remaining) => remaining.filter((item) => item !== id));
+        reportSaved(name ? `removed ${name}` : "provider removal");
+      }
+    },
+    discard: () => {
+      if (savedPreferences) setSettings((current) => current && { ...current, ...savedPreferences });
+      setUpdates({});
+      setRemovals([]);
+    },
   });
 
   if (!settings) return <FeatureCard id="ai-features-heading" title="AI features">

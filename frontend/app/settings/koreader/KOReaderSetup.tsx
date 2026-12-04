@@ -51,16 +51,25 @@ export default function KOReaderSetup() {
 
   const pending = settings && readerPreferences(settings);
   const dirty = pending !== null && saved !== null && JSON.stringify(pending) !== JSON.stringify(readerPreferences(saved));
-  useSettingsSave("40-koreader", dirty, busy || pairing, async () => {
-    if (!pending) return;
-    const { activity_window_minutes, completion_review_percent } = pending.automation;
-    if (!Number.isInteger(activity_window_minutes) || activity_window_minutes < 0 || activity_window_minutes > 1440
-      || !Number.isInteger(completion_review_percent) || completion_review_percent < 1 || completion_review_percent > 100) {
-      throw new Error("Enter a valid activity window and completion threshold in KOReader settings.");
-    }
-    const updated = await saveKOReaderSettings(pending);
-    setSettings(updated);
-    setSaved(updated);
+  const automation = pending?.automation;
+  const invalidActivityWindow = automation !== undefined &&
+    (!Number.isInteger(automation.activity_window_minutes) || automation.activity_window_minutes < 0 || automation.activity_window_minutes > 1440);
+  const invalidCompletionReview = automation !== undefined &&
+    (!Number.isInteger(automation.completion_review_percent) || automation.completion_review_percent < 1 || automation.completion_review_percent > 100);
+  useSettingsSave("40-koreader", {
+    label: "KOReader", dirty, busy: busy || pairing,
+    blocker: invalidActivityWindow ? {
+      field: "activity-window-minutes", message: "Enter an activity window from 0 to 1440 minutes.",
+    } : invalidCompletionReview ? {
+      field: "completion-review-percent", message: "Enter a completion review threshold from 1 to 100%.",
+    } : undefined,
+    save: async () => {
+      if (!pending) return;
+      const updated = await saveKOReaderSettings(pending);
+      setSettings(updated);
+      setSaved(updated);
+    },
+    discard: () => setSettings(saved),
   });
 
   if (!settings) return error
@@ -116,8 +125,10 @@ export default function KOReaderSetup() {
 
   return (
     <div className="space-y-4">
-      <ProgressSyncSetup enabled={settings.progress_sync} onChange={(enabled) => update({ progress_sync: enabled })}>
-        <ProgressAutomation automation={settings.automation} onChange={(automation) => update({ automation })} />
+      <ProgressSyncSetup enabled={settings.progress_sync} onChange={(enabled) => update({ progress_sync: enabled })}
+        showAutomationWhenDisabled={invalidActivityWindow || invalidCompletionReview}>
+        <ProgressAutomation automation={settings.automation} onChange={(automation) => update({ automation })}
+          invalidActivityWindow={invalidActivityWindow} invalidCompletionReview={invalidCompletionReview} />
       </ProgressSyncSetup>
 
       <FeatureCard

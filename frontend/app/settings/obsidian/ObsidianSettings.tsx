@@ -19,16 +19,24 @@ type Config = {
 };
 type SyncState = { config: Config; synced_at: string | null; errors: string[] };
 
+class ExportRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 async function request<T>(action = "", method = "GET", config?: Config, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/obsidian/settings" + action, {
     method, signal,
     headers: config ? { "Content-Type": "application/json" } : undefined,
     body: config ? JSON.stringify(config) : undefined,
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : "Could not update Markdown export settings.");
+    throw new ExportRequestError(response.status,
+      typeof data?.detail === "string" ? data.detail : "Could not update Markdown export settings.");
   }
+  if (data === null) throw new Error("Could not read the Markdown export response.");
   return data;
 }
 
@@ -38,32 +46,33 @@ function message(error: unknown) {
 
 const example = "/Data/Highlights";
 
-function ExportFolderField({ value, change, error }: { value: string; change: (text: string) => void; error: string }) {
+function ExportFolderField({ id, value, change, error }: { id: string; value: string; change: (text: string) => void; error: string }) {
   return <div className="min-w-0 space-y-1">
     <label className="block space-y-1 text-sm font-medium">
       <span>Export folder</span>
-      <Input value={value} placeholder={example} maxLength={4096} aria-invalid={!!error}
-        aria-describedby="markdown-folder-help" onChange={event => change(event.target.value)} />
+      <Input id={id} value={value} placeholder={example} maxLength={4096} aria-invalid={!!error}
+        aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`} onChange={event => change(event.target.value)} />
     </label>
-    <p id="markdown-folder-help" className="text-xs text-muted-foreground">
+    <p id={`${id}-help`} className="text-xs text-muted-foreground">
       Absolute path on the Bombadil server. Each book is saved as Author/Book Title.md.
     </p>
-    {error && <p role="alert" className="wrap-anywhere text-sm text-destructive">{error}</p>}
+    {error && <p id={`${id}-error`} role="alert" className="wrap-anywhere text-sm text-destructive">{error}</p>}
   </div>;
 }
 
 export default function ObsidianSettings() {
   const [saved, setSaved] = useState<SyncState>();
   const [config, setConfig] = useState<Config>();
-  const [validationError, setValidationError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [validated, setValidated] = useState<Config>();
+  const [validation, setValidation] = useState<{ config: Config; error?: string }>();
   const [setup, setSetup] = useState<string | null>(null);
   const [setupError, setSetupError] = useState("");
+  const [setupSaved, setSetupSaved] = useState(false);
   const dirty = JSON.stringify(saved?.config) !== JSON.stringify(config);
   const needsValidation = !!config && (config.enabled ||
     (!!config.root_folder && config.root_folder !== saved?.config.root_folder));
+  const validationError = validation && validation.config === config ? validation.error ?? "" : "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,7 +83,9 @@ export default function ObsidianSettings() {
       if (!controller.signal.aborted) setError(message(err));
     });
     const interval = window.setInterval(() => {
-      request<SyncState>("", "GET", undefined, controller.signal).then(setSaved).catch(() => undefined);
+      request<SyncState>("", "GET", undefined, controller.signal).then(({ synced_at, errors }) => {
+        setSaved((current) => current && { ...current, synced_at, errors });
+      }).catch(() => undefined);
     }, 15000);
     return () => {
       controller.abort();
@@ -83,16 +94,16 @@ export default function ObsidianSettings() {
   }, []);
 
   useEffect(() => {
-    if (!config || !needsValidation) return;
+    if (!config || !dirty || !needsValidation) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       request<boolean>("/validate", "POST", config, controller.signal).then(() => {
         if (controller.signal.aborted) return;
-        setValidated(config);
-        setValidationError("");
+        setValidation({ config });
       }).catch((err) => {
         if (!controller.signal.aborted) {
-          setValidationError(message(err));
+          const error = err instanceof ExportRequestError && err.status === 422 ? err.message : undefined;
+          setValidation({ config, error });
         }
       });
     }, 300);
@@ -100,7 +111,7 @@ export default function ObsidianSettings() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [config, needsValidation]);
+  }, [config, dirty, needsValidation]);
 
   async function persist(next: Config) {
     const state = await request<SyncState>("", "PUT", next);
@@ -109,15 +120,21 @@ export default function ObsidianSettings() {
     setError("");
   }
 
-  useSettingsSave("obsidian", dirty, busy || !!(dirty && needsValidation && validated !== config), async () => {
-    if (!config) return;
-    try {
-      await persist(config);
-    } catch (err) {
-      setValidationError(message(err));
-      setValidated(undefined);
-      throw err;
-    }
+  useSettingsSave("obsidian", {
+    label: "Markdown export", dirty, busy: busy || setup !== null, validationField: "markdown-export-folder",
+    editing: setup !== null && setup.length > 0,
+    blocker: dirty && needsValidation && (validationError || validation?.config !== config) ? {
+      field: "markdown-export-folder",
+      message: validationError ? `Export folder · ${validationError}` : "Checking the export folder…",
+    } : undefined,
+    validate: async () => {
+      if (needsValidation) await request<boolean>("/validate", "POST", config);
+    },
+    save: async () => { if (config) await persist(config); },
+    discard: () => {
+      setConfig(saved?.config);
+      setValidation(undefined);
+    },
   });
 
   if (!config) return (
@@ -145,13 +162,19 @@ export default function ObsidianSettings() {
     <Dialog open={setup !== null} onOpenChange={open => { if (!open && !busy) setSetup(null); }}>
       <DialogContent>
         <DialogTitle>Set up Markdown files</DialogTitle>
-        <DialogDescription>Choose an export folder on the Bombadil server.</DialogDescription>
+        <DialogDescription>Choose an export folder on the Bombadil server. Saving here turns on Markdown export immediately.</DialogDescription>
         <form className="space-y-4" onSubmit={async event => {
           event.preventDefault();
           if (setup === null || busy) return;
           setBusy(true);
           try {
-            await persist({ ...config, enabled: true, root_folder: setup });
+            const next = { ...(saved?.config ?? config), enabled: true, root_folder: setup };
+            await request<boolean>("/validate", "POST", next);
+            const state = await request<SyncState>("", "PUT", next);
+            setSaved(state);
+            setConfig({ ...config, enabled: state.config.enabled, root_folder: state.config.root_folder });
+            setError("");
+            setSetupSaved(true);
             setSetup(null);
           } catch (err) {
             setSetupError(message(err));
@@ -159,10 +182,10 @@ export default function ObsidianSettings() {
             setBusy(false);
           }
         }}>
-          <ExportFolderField value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
+          <ExportFolderField id="markdown-setup-folder" value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => setSetup(null)}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save export settings now"}</Button>
           </div>
         </form>
       </DialogContent>
@@ -172,17 +195,18 @@ export default function ObsidianSettings() {
       title="Markdown files"
       description="Write highlights and quotes to Markdown notes."
       toggle={{ checked: config.enabled, disabled: busy, onChange: enabled => {
+        setSetupSaved(false);
         if (enabled && !config.root_folder) {
           setSetup("");
           setSetupError("");
         } else {
-          setValidationError("");
           setConfig({ ...config, enabled, root_folder: enabled ? config.root_folder : saved?.config.root_folder ?? "" });
         }
       } }}
     >
-      <ExportFolderField value={config.root_folder} error={validationError} change={root_folder => {
-        setValidationError("");
+      {setupSaved && <p role="status" className="text-sm">Markdown export is enabled and the folder is saved.</p>}
+      <ExportFolderField id="markdown-export-folder" value={config.root_folder} error={validationError} change={root_folder => {
+        setSetupSaved(false);
         setConfig({ ...config, root_folder });
       }} />
       <div className="space-y-3">
