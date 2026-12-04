@@ -136,9 +136,16 @@ def list_books(
         query += " AND status = ?"
         params.append(status)
     if search:
-        query += " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\')"
+        query += " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\'"
         term = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         params.extend([f"%{term}%", f"%{term}%"])
+        isbn = search.replace("-", "").replace(" ", "").upper()
+        if (len(isbn) == 13 and isbn.isdigit()) or (
+            len(isbn) == 10 and isbn[:9].isdigit() and isbn[-1] in "0123456789X"
+        ):
+            query += " OR UPPER(REPLACE(REPLACE(isbn, '-', ''), ' ', '')) = ?"
+            params.append(isbn)
+        query += ")"
     query += " ORDER BY title COLLATE NOCASE"
     if limit is not None:
         query += " LIMIT ?"

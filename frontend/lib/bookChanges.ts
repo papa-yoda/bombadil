@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Book, Status } from "./types";
 
-type BookChange = { book: Book; relatedBookIds?: number[] } | { deletedId: number };
+type BookChange = { book: Book; relatedBookIds?: number[]; added?: boolean } | { deletedId: number };
 
 const changes = new EventTarget();
 

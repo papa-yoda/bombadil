@@ -2,6 +2,7 @@
 """Start or restart Bombadil's live-reload development servers on Linux."""
 
 import fcntl
+import argparse
 import os
 import re
 import signal
@@ -18,11 +19,23 @@ DATA = BACKEND / "data" / "dev"
 DATABASE = DATA / "reading_tracker.db"
 PYTHON = BACKEND / ".venv" / "bin" / "python"
 NEXT = FRONTEND / "node_modules" / "next" / "dist" / "bin" / "next"
-BACKEND_PORT = 8202
-FRONTEND_PORT = 3002
+DEFAULT_BACKEND_PORT = 8202
+DEFAULT_FRONTEND_PORT = 3002
 ALL_INTERFACES = {"::", "0.0.0.0", "*"}
-BACKEND_URL = f"http://127.0.0.1:{BACKEND_PORT}"
 HTTP = build_opener(ProxyHandler({}))
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("FEP", nargs="?", type=int, default=DEFAULT_FRONTEND_PORT,
+                        help=f"frontend port (default: {DEFAULT_FRONTEND_PORT})")
+    parser.add_argument("BEP", nargs="?", type=int, default=DEFAULT_BACKEND_PORT,
+                        help=f"backend port (default: {DEFAULT_BACKEND_PORT})")
+    args = parser.parse_args()
+    for name, port in (("FEP", args.FEP), ("BEP", args.BEP)):
+        if not 1 <= port <= 65535:
+            parser.error(f"{name} must be between 1 and 65535")
+    return args
 
 
 def listeners(port):
@@ -79,11 +92,11 @@ def network_address():
             return None
 
 
-def frontend_url(address):
+def frontend_url(address, frontend_port):
     if address in ALL_INTERFACES:
         address = "localhost"
     host = f"[{address}]" if ":" in address else address
-    return f"http://{host}:{FRONTEND_PORT}"
+    return f"http://{host}:{frontend_port}"
 
 
 def wait_for_health(url, process, log):
@@ -110,19 +123,20 @@ def launch(command, directory, env, url, log, started):
     wait_for_health(url, process, log)
 
 
-def reconcile():
+def reconcile(frontend_port, backend_port):
+    backend_url = f"http://127.0.0.1:{backend_port}"
     def read_backend():
-        return running(BACKEND_PORT, BACKEND, ["-m", "uvicorn", "app.main:app"], f"DATABASE_PATH={DATABASE}")
+        return running(backend_port, BACKEND, ["-m", "uvicorn", "app.main:app"], f"DATABASE_PATH={DATABASE}")
 
     def read_frontend():
-        return running(FRONTEND_PORT, FRONTEND, [str(NEXT.resolve()), "dev"], f"BOOKS_API_URL={BACKEND_URL}")
+        return running(frontend_port, FRONTEND, [str(NEXT.resolve()), "dev"], f"BOOKS_API_URL={backend_url}")
 
     backend_pid, _ = read_backend()
     frontend_pid, previous_address = read_frontend()
     host = (os.environ.get("BOMBADIL_DEV_HOST") or "::").strip("[]")
     existing_address = previous_address.strip("[]") if previous_address else None
-    existing_url = frontend_url(existing_address) if existing_address else None
-    launch_url = frontend_url(host)
+    existing_url = frontend_url(existing_address, frontend_port) if existing_address else None
+    launch_url = frontend_url(host, frontend_port)
 
     if backend_pid and frontend_pid:
         try:
@@ -146,7 +160,7 @@ def reconcile():
             except ProcessLookupError:
                 pass
         deadline = time.monotonic() + 15
-        while listeners(FRONTEND_PORT) or listeners(BACKEND_PORT):
+        while listeners(frontend_port) or listeners(backend_port):
             if time.monotonic() >= deadline:
                 raise RuntimeError("Timed out waiting for the development ports to close.")
             time.sleep(0.2)
@@ -159,13 +173,13 @@ def reconcile():
         if not backend_pid:
             launch(
                 [PYTHON, "-m", "uvicorn", "app.main:app", "--reload", "--reload-dir", "app",
-                 "--host", "127.0.0.1", "--port", str(BACKEND_PORT)],
-                BACKEND, {"DATABASE_PATH": str(DATABASE)}, BACKEND_URL, backend_log, started,
+                 "--host", "127.0.0.1", "--port", str(backend_port)],
+                BACKEND, {"DATABASE_PATH": str(DATABASE)}, backend_url, backend_log, started,
             )
         if not frontend_pid:
             launch(
-                ["node", NEXT, "dev", "--hostname", host, "--port", str(FRONTEND_PORT)],
-                FRONTEND, {"NEXT_PUBLIC_API_URL": "", "BOOKS_API_URL": BACKEND_URL},
+                ["node", NEXT, "dev", "--hostname", host, "--port", str(frontend_port)],
+                FRONTEND, {"NEXT_PUBLIC_API_URL": "", "BOOKS_API_URL": backend_url},
                 launch_url, frontend_log, started,
             )
     except (OSError, RuntimeError, KeyboardInterrupt):
@@ -174,11 +188,11 @@ def reconcile():
                 process.terminate()
         raise
 
-    print(f"Frontend: {existing_url if frontend_pid else launch_url}\nBackend:  {BACKEND_URL}")
+    print(f"Frontend: {existing_url if frontend_pid else launch_url}\nBackend:  {backend_url}")
     active_address = existing_address if frontend_pid else host
     if active_address in ALL_INTERFACES:
         if (address := network_address()) and not address.startswith("127."):
-            print(f"Frontend (network): {frontend_url(address)}")
+            print(f"Frontend (network): {frontend_url(address, frontend_port)}")
     print(f"Logs for servers started by this script: {frontend_log}, {backend_log}")
 
 
@@ -187,7 +201,8 @@ def main():
         DATA.mkdir(parents=True, exist_ok=True)
         with (DATA / "launcher.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            reconcile()
+            args = parse_args()
+            reconcile(args.FEP, args.BEP)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error
     except KeyboardInterrupt:

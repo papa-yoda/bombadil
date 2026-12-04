@@ -157,7 +157,7 @@ export const deleteList = (id: number) =>
 
 // Calibre
 export const searchCalibreBooks = (q: string) =>
-  request<{ id: number; title: string; author: string; formats: string[] }[]>(
+  request<{ id: number; title: string; author: string; formats?: string[] }[]>(
     `/api/calibre/books?q=${encodeURIComponent(q)}`
   );
 
