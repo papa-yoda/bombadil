@@ -45,6 +45,7 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const addTrigger = useRef<HTMLButtonElement>(null);
   const [addedBookId, setAddedBookId] = useState<number | null>(null);
   const [toastClosing, setToastClosing] = useState(false);
   const [queueing, setQueueing] = useState(false);
@@ -146,7 +147,7 @@ export default function HomePage() {
       </Suspense>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 md:px-6 md:py-4">
         <h1 className="font-[family-name:var(--font-serif)] text-4xl font-semibold leading-none tracking-tight lg:text-[2.75rem]">Home</h1>
-        <Button size="sm" onClick={() => setAddOpen(true)} className="gap-1">
+        <Button ref={addTrigger} size="sm" onClick={() => setAddOpen(true)} className="gap-1">
           <Plus size={16} /> Add item
         </Button>
       </div>
@@ -214,6 +215,7 @@ export default function HomePage() {
       {addOpen && (
         <AddBookModal
           onClose={() => setAddOpen(false)}
+          restoreFocus={() => addTrigger.current?.focus({ preventScroll: true })}
           onAdded={(book) => {
             setBooks((current) => applyBookChange(current, { book }));
             setToastClosing(false);

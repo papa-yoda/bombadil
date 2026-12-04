@@ -1,4 +1,5 @@
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import unittest
@@ -75,3 +76,24 @@ class LibraryTest(unittest.TestCase):
             response = client.patch("/api/books/reorder", json={"book_ids": [b, c, a]})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(queue(), [b, c, a])
+
+    def test_concurrent_queue_appends_and_retries_keep_unique_positions(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            database, "DB_PATH", str(Path(directory) / "queue.sqlite")
+        ), TestClient(app) as client:
+            first = client.post("/api/books", json={"title": "First", "status": "Up Next"}).json()
+            candidates = [client.post("/api/books", json={"title": title}).json()["id"] for title in ("A", "B")]
+
+            def append(book_id):
+                response = client.patch(f"/api/books/{book_id}/status", json={"status": "Up Next"})
+                self.assertEqual(response.status_code, 200, response.text)
+                return response.json()["sort_order"]
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                positions = list(pool.map(append, candidates))
+
+            self.assertCountEqual(positions, [1, 2])
+            self.assertEqual([append(book_id) for book_id in candidates], positions)
+            queue = client.get("/api/books", params={"status": "Up Next"}).json()["books"]
+            self.assertCountEqual([(book["id"], book["sort_order"]) for book in queue],
+                                  [(first["id"], 0), *zip(candidates, positions)])

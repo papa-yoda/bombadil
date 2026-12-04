@@ -9,12 +9,14 @@ def log_reading_progress(
     book_id: int,
     new_page: int,
     source: str = "manual",
+    *,
+    total_pages: int | None = None,
 ) -> None:
     """Record pages read into reading_log. Merges same-day entries."""
     row = conn.execute(
         "SELECT current_page, pages FROM books WHERE id = ?", (book_id,)
     ).fetchone()
-    if not row or not row["pages"]:
+    if not row or (total_pages if total_pages is not None else row["pages"] or 0) <= 0:
         return
 
     old_page = row["current_page"] or 0

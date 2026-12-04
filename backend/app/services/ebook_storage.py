@@ -48,6 +48,13 @@ def initialize_storage() -> None:
             "INSERT OR IGNORE INTO ebook_storage_settings (id, backend) VALUES (1, ?)",
             (storage_backend(conn),),
         )
+        settings = get_settings("ebook-library", conn)
+        if settings.enabled:
+            conn.execute("INSERT OR IGNORE INTO integration_settings(integration,enabled,folder) VALUES ('ebook-library',1,?)", (settings.folder,))
+        if storage_backend(conn) == "calibre" and settings.effective_folder:
+            conn.execute("""INSERT OR IGNORE INTO calibre_entries(library,remote_id,state,book_id)
+                            SELECT ?,calibre_id,'legacy',id FROM books WHERE calibre_id IS NOT NULL""", (settings.effective_folder,))
+            conn.execute("UPDATE ebook_storage_settings SET backend='builtin' WHERE id=1")
         conn.commit()
 
 
@@ -92,6 +99,7 @@ def save_epub(
     source: BinaryIO,
     *,
     source_mtime_ns: int | None = None,
+    commit: bool = True,
 ) -> sqlite3.Row:
     previous = stored_ebook(conn, book_id)
     directory = storage_directory()
@@ -133,7 +141,8 @@ def save_epub(
         )
         if source_mtime_ns is None:
             enqueue_after_upload(conn, ebook_id)
-        conn.commit()
+        if commit:
+            conn.commit()
     except Exception:
         conn.rollback()
         if published is not None and (previous is None or published != ebook_path(previous)):
@@ -143,6 +152,6 @@ def save_epub(
         if temp_path is not None:
             discard_file(temp_path)
 
-    if previous is not None and not same_content:
+    if commit and previous is not None and not same_content:
         discard_file(ebook_path(previous))
     return stored_ebook(conn, book_id)

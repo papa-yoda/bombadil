@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Copy } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,18 +52,19 @@ export default function ProgressSyncSetup({ enabled, onChange, showAutomationWhe
     >
       <div className="min-w-0 space-y-2">
         <Label htmlFor="kosync-server-address">Sync server address</Label>
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-          <Input ref={input} id="kosync-server-address" className="min-h-11 min-w-0"
+        <div className="relative">
+          <Input ref={input} id="kosync-server-address" className="min-h-12 min-w-0 pr-12"
             readOnly value={serverAddress} onFocus={(event) => event.currentTarget.select()} />
-          <Button type="button" variant="outline" className="min-h-11 shrink-0" disabled={!serverAddress}
-            onClick={() => void copyAddress()}>Copy address</Button>
+          <Button type="button" variant="ghost" size="icon" className="absolute right-0.5 top-1/2 size-11 -translate-y-1/2 text-muted-foreground"
+            aria-label="Copy sync server address" title="Copy address" disabled={!serverAddress} onClick={() => void copyAddress()}>
+            <Copy aria-hidden="true" />
+          </Button>
         </div>
         {isLoopbackAddress(serverAddress) && <p className="text-sm text-muted-foreground">
           Open Bombadil at an address your reader can reach, then copy the sync address.
         </p>}
         <p role="status" className={copyStatus ? "text-sm text-muted-foreground" : "sr-only"}>{copyStatus}</p>
       </div>
-      <Button asChild variant="outline"><Link href="/sync">Open Inbox</Link></Button>
       {children}
     </FeatureCard>
   );

@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import FeatureSwitch from "../_components/FeatureSwitch";
 import FeatureCard from "../_components/FeatureCard";
-import SettingsAccordion from "../_components/SettingsAccordion";
 import { useSettingsSave } from "../_components/SettingsSave";
 
 type Config = {
@@ -217,24 +216,26 @@ export default function ObsidianSettings() {
         setSetupSaved(false);
         setConfig({ ...config, root_folder });
       }} />
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-medium">Add stable ID</span>
-          <FeatureSwitch label="Add stable ID" checked={config.add_stable_id} disabled={busy}
-            onChange={add_stable_id => setConfig({ ...config, add_stable_id })} />
-        </div>
-        {config.add_stable_id && <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-medium">
-          Block ID format
-          <select className="rounded-md border border-input bg-background px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring"
-            value={config.stable_id_format} disabled={busy}
-            onChange={event => setConfig({
-              ...config, stable_id_format: event.target.value === "logseq" ? "logseq" : "obsidian",
-            })}>
-            <option value="obsidian">Obsidian</option>
-            <option value="logseq">Logseq</option>
+      <div>
+        <label className="flex items-center justify-between gap-2 text-sm font-medium">
+          <span>Add stable ID</span>
+          <select className="min-h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+            value={config.add_stable_id ? config.stable_id_format : "off"} disabled={busy}
+            onChange={(event) => {
+              const value = event.target.value;
+              setConfig({
+                ...config,
+                add_stable_id: value !== "off",
+                stable_id_format: value === "off" ? saved?.config.stable_id_format ?? config.stable_id_format
+                  : value === "logseq" ? "logseq" : "obsidian",
+              });
+            }}>
+            <option value="off">Off</option>
+            <option value="obsidian">Obsidian format</option>
+            <option value="logseq">Logseq format</option>
           </select>
-        </label>}
-        <div role="status">
+        </label>
+        <div role="status" className="has-[p]:mt-2">
           {saved?.config.add_stable_id && (!config.add_stable_id ||
             config.stable_id_format !== saved.config.stable_id_format) ? (
             <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm">
@@ -249,24 +250,26 @@ export default function ObsidianSettings() {
           ) : null}
         </div>
       </div>
-      <SettingsAccordion id="obsidian-sync" title="Sync">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">Automated</span>
-          <FeatureSwitch label="Automated" checked={config.automated} disabled={busy}
-            onChange={automated => setConfig({ ...config, automated })} />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" disabled={dirty || busy || !saved?.config.enabled}
-            onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
-          <span role="status" className="text-sm text-muted-foreground">
+      <div id="obsidian-sync" className="space-y-2 border-t pt-2">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">Automated sync</span>
+              <FeatureSwitch label="Automated sync" checked={config.automated} disabled={busy}
+                onChange={automated => setConfig({ ...config, automated })} />
+            </div>
+            <Button type="button" variant="outline" className="min-h-11 shrink-0 px-2" disabled={dirty || busy || !saved?.config.enabled}
+              onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
             {saved?.synced_at ? `Last attempt ${new Date(saved.synced_at).toLocaleString()}` : "No sync yet"}
-          </span>
+          </p>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!!saved?.errors.length && <ul role="alert" className="list-inside list-disc text-sm text-destructive">
           {saved.errors.map((item) => <li key={item}>{item}</li>)}
         </ul>}
-      </SettingsAccordion>
+      </div>
     </FeatureCard>
     </>
   );

@@ -236,3 +236,26 @@ CREATE TABLE IF NOT EXISTS obsidian_block_namespace (
 );
 
 INSERT OR IGNORE INTO obsidian_block_namespace (id, namespace) VALUES (1, lower(hex(randomblob(16))));
+
+CREATE TABLE IF NOT EXISTS ebook_formats (
+ book_id INTEGER REFERENCES books(id) ON DELETE CASCADE, fmt TEXT, filename TEXT NOT NULL,
+ content BLOB NOT NULL, PRIMARY KEY(book_id,fmt)
+);
+CREATE TABLE IF NOT EXISTS calibre_monitor (
+ library TEXT PRIMARY KEY, enabled INTEGER DEFAULT 0, checked TEXT
+);
+CREATE TABLE IF NOT EXISTS calibre_entries (
+ library TEXT, remote_id INTEGER, state TEXT, book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+ detail TEXT, PRIMARY KEY(library,remote_id)
+);
+CREATE TABLE IF NOT EXISTS calibre_uploads (
+ book_id INTEGER REFERENCES books(id) ON DELETE CASCADE, fmt TEXT, library TEXT, filename TEXT,
+ state TEXT CHECK(state IN ('pending','success','failed')), attempts INTEGER DEFAULT 0,
+ token TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+ due REAL DEFAULT 0, detail TEXT, PRIMARY KEY(book_id,fmt)
+);
+CREATE TABLE IF NOT EXISTS calibre_import_formats (
+ library TEXT, remote_id INTEGER, fmt TEXT, filename TEXT,
+ book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,
+ PRIMARY KEY(library,remote_id,fmt)
+);

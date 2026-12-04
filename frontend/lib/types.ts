@@ -27,6 +27,8 @@ export interface Book {
   ebook_storage?: "builtin" | "calibre";
   stored_ebook?: { id: string; filename: string; size_bytes: number } | null;
   ebook_library_available?: boolean;
+  internal_formats?: string[];
+  file_sync?: Record<string,string>;
   calibre_formats: string[];
   calibre_cover_url: string | null;
   sort_order: number;

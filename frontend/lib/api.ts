@@ -178,9 +178,9 @@ export const uploadEbook = async (bookId: number, file: File): Promise<Book> => 
 export const syncToCalibre = (bookId: number) =>
   request<{ status: string }>(`/api/books/${bookId}/calibre/sync`, { method: "POST" });
 
-export const getStoredEbookUrl = (bookId: number) => `${BASE_URL}/api/books/${bookId}/ebook`;
-export const deleteStoredEbook = (bookId: number) =>
-  request<void>(`/api/books/${bookId}/ebook`, { method: "DELETE" });
+export const getStoredEbookUrl = (bookId: number, fmt = "EPUB") => `${BASE_URL}/api/books/${bookId}/ebook?fmt=${encodeURIComponent(fmt)}`;
+export const deleteStoredEbook = (bookId: number, fmt = "EPUB") =>
+  request<void>(`/api/books/${bookId}/ebook?fmt=${encodeURIComponent(fmt)}`, { method: "DELETE" });
 
 export const getCalibreDownloadUrl = (calibreId: number, format: string) =>
   `${BASE_URL}/api/calibre/books/${calibreId}/download/${format}`;
@@ -257,8 +257,7 @@ export const getStatsByYear = () =>
   request<{ year: number; count: number }[]>("/api/stats/by-year");
 
 export const getReadingActivity = (resolution: Resolution, range: TimeRange, signal: AbortSignal) => {
-  const params = new URLSearchParams({ resolution, range });
-  if (resolution === "week") params.set("include_book_ids", "true");
+  const params = new URLSearchParams({ resolution, range, include_book_ids: "true" });
   return request<ReadingActivity[]>(`/api/stats/reading-activity?${params}`, { signal });
 };
 
@@ -438,3 +437,33 @@ export const sendEbookToKOReader = (bookId: number, deviceId: number) =>
   request<{ status: "queued" }>(`${koreaderSettingsPath}/deliveries/${bookId}`, {
     method: "POST", body: JSON.stringify({ device_id: deviceId }),
   });
+
+export interface SyncStatus {
+  connected: boolean; enabled: boolean; checked: string | null;
+  uploads: {book_id: number; fmt: string; filename: string; state: string; detail: string | null}[];
+  imports: {remote_id: number; filenames: string | null; state: string; detail: string | null}[];
+}
+const calibreSettings = "/api/integrations/ebook-library";
+export const fetchCalibreStatus = () => request<SyncStatus>(calibreSettings + "/status");
+export const monitorCalibre = (enabled: boolean) => request<SyncStatus>(calibreSettings + "/monitor?enabled=" + enabled, {method:"PUT"});
+export const importCalibre = (ids: number[] | null) => request<{queued: number}>(calibreSettings + "/import", {method:"POST", body:JSON.stringify(ids)});
+
+export const linkCalibreImport = (remote: number, book: number) => request<SyncStatus>(calibreSettings + "/review?remote_id=" + remote + "&book_id=" + book, {method:"POST"});
+
+export type CalibreRetry = {kind: "all"} | {kind: "upload"; book_id: number; fmt: string} | {kind: "import"; remote_id: number};
+export const retryCalibreIssues = (target: CalibreRetry) =>
+  request<{queued: number; status: SyncStatus}>(calibreSettings + "/retry", {method: "POST", body: JSON.stringify(target)});
+
+export function calibreFailures(status: SyncStatus) {
+  return [
+    ...status.uploads.filter(row => row.state === "failed" || (row.state === "pending" && row.detail))
+      .map(row => ({ key: `upload:${row.book_id}:${row.fmt}`, title: row.filename, detail: row.detail,
+        target: { kind: "upload", book_id: row.book_id, fmt: row.fmt } satisfies CalibreRetry })),
+    ...status.imports.filter(row => ["auto", "manual", "legacy"].includes(row.state) && row.detail)
+      .map(row => ({ key: `import:${row.remote_id}`, title: `Calibre book #${row.remote_id}`, detail: row.detail,
+        target: { kind: "import", remote_id: row.remote_id } satisfies CalibreRetry })),
+  ];
+}
+
+export const getCalibreImportCandidates = () =>
+  request<{ id: number; title: string; author: string | null }[]>(calibreSettings + "/import-candidates");

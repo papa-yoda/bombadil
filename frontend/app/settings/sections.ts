@@ -37,12 +37,7 @@ export const settingsSections = [
   },
   {
     id: "highlight-export", label: "Highlight Export",
-    children: [{
-      id: "obsidian", label: "Markdown files",
-      children: [
-        { id: "obsidian-sync", label: "Sync" },
-      ],
-    }],
+    children: [{ id: "obsidian", label: "Markdown files" }],
   },
   { id: "appearance", label: "Appearance", children: [{ id: "theme-heading", label: "Color theme" }] },
 ] as const satisfies readonly SettingsHeading[];

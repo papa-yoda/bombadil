@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { settingsSections, type SettingsHeading } from "../sections";
+import { UnsavedSettingsDot } from "./SettingsSave";
 
 function flatten(headings: readonly SettingsHeading[], parent?: string): { id: string; parent?: string }[] {
   return headings.flatMap(({ id, children }) => [{ id, parent }, ...flatten(children ?? [], id)]);
@@ -194,11 +195,12 @@ export default function SettingsNavigation() {
       <a href={`#${id}`} aria-current={active === id ? "location" : undefined}
         onClick={(event) => navigateLink(event, id)}
         className={cn(
-          "flex items-center rounded-md px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "flex items-center gap-2 rounded-md px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           compact ? "min-h-8 text-xs" : "min-h-9 text-sm",
           current ? "bg-accent font-semibold text-accent-foreground" : "font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground",
         )}>
         {label}
+        {!compact && <UnsavedSettingsDot sectionId={id} />}
       </a>
     );
   }
@@ -228,14 +230,14 @@ export default function SettingsNavigation() {
           </li>
         ))}
       </ul>
-      <div className="border-b pb-3 lg:hidden">
-        <label htmlFor="settings-section-picker" className="mb-1.5 block text-sm font-medium">Jump to section</label>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-b pb-2 lg:hidden">
+        <label htmlFor="settings-section-picker" className="text-sm font-medium">Jump to section</label>
         <Select value={sectionId} onOpenChange={(open) => { pickerOpen.current = open; }}
           onValueChange={(id) => {
             const target = navigate(id, false);
             if (pickerOpen.current) pickerTarget.current = target ?? null;
           }}>
-          <SelectTrigger id="settings-section-picker" className="h-11 bg-card shadow-none">
+          <SelectTrigger id="settings-section-picker" className="h-11 min-w-0 bg-card shadow-none">
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="w-[var(--radix-select-trigger-width)]" onCloseAutoFocus={(event) => {
@@ -245,7 +247,11 @@ export default function SettingsNavigation() {
             pickerTarget.current.focus({ preventScroll: true });
             pickerTarget.current = null;
           }}>
-            {settingsSections.map(({ id, label }) => <SelectItem key={id} value={id} className="min-h-11">{label}</SelectItem>)}
+            {settingsSections.map(({ id, label }) => (
+              <SelectItem key={id} value={id} textValue={label} className="min-h-11">
+                <span className="inline-flex items-center gap-2">{label}<UnsavedSettingsDot sectionId={id} /></span>
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

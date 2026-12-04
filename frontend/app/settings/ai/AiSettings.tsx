@@ -166,15 +166,6 @@ export default function AiSettings() {
     />
   );
 
-  const providerSummary = !needsSetup && defaultProvider && (
-    <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-      <dt className="font-medium">Default provider</dt>
-      <dd className="min-w-0 wrap-anywhere text-muted-foreground">
-        {defaultProvider.name} · {defaultProvider.model}
-      </dd>
-    </dl>
-  );
-
   return (
     <FeatureCard
       id="ai-features-heading"
@@ -183,15 +174,21 @@ export default function AiSettings() {
       info="Turning AI Integration off hides AI lookup and recommendations. Keep at least one provider to enable these features."
       actions={needsSetup && providerEditor}
       toggle={needsSetup ? undefined : { checked: settings.enabled, disabled, onChange: (enabled) => change({ enabled }) }}
-      footer={!settings.enabled && (providerSummary || saveError) && (
-        <div className="space-y-2 px-4 pb-3">
-          {providerSummary}
-          {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
+      footer={!settings.enabled && saveError && (
+        <div className="px-4 pb-3">
+          <p role="alert" className="text-sm text-destructive">{saveError}</p>
         </div>
       )}
     >
       {settings.enabled && <>
-        {providerSummary}
+        {defaultProvider && (
+          <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+            <dt className="font-medium">Default provider</dt>
+            <dd className="min-w-0 wrap-anywhere text-muted-foreground">
+              {defaultProvider.name} · {defaultProvider.model}
+            </dd>
+          </dl>
+        )}
         {providerEditor}
         {(providerError || saveError) && <p role="alert" className="text-sm text-destructive">{providerError || saveError}</p>}
         <SettingsAccordion id="advanced-ai-settings" title="Advanced AI settings" description="Provider overrides and prompts.">

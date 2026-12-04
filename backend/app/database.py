@@ -32,6 +32,11 @@ def init_db(db_path: str | Path | None = None) -> None:
 
     # Rebuild legacy books tables to update the status constraint atomically.
     conn.execute("BEGIN IMMEDIATE")
+    if "token" not in {r["name"] for r in conn.execute("PRAGMA table_info(calibre_uploads)")}:
+        conn.execute("ALTER TABLE calibre_uploads ADD COLUMN token TEXT NOT NULL DEFAULT ''")
+        conn.execute("UPDATE calibre_uploads SET token=lower(hex(randomblob(16)))")
+        conn.execute("""UPDATE calibre_uploads SET state='pending', attempts=0, due=0, detail=NULL
+                        WHERE detail='No item with that key' AND state IN ('failed','pending')""")
     definition = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'books'").fetchone()[0]
     if "'Paused'" not in definition:
         table_definition = schema.split(";", 1)[0].replace("IF NOT EXISTS books", "books_migrated")
