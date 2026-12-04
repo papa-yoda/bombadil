@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import FeatureCard from "../_components/FeatureCard";
-import { isLoopbackAddress, ReaderAddressGuidance, useReaderAddress } from "./readerAddress";
+import { isLoopbackAddress, useReaderAddress } from "./readerAddress";
 
 export default function ProgressSyncSetup({ enabled, onChange, showAutomationWhenDisabled, children }: {
   enabled: boolean;
@@ -58,9 +58,9 @@ export default function ProgressSyncSetup({ enabled, onChange, showAutomationWhe
           <Button type="button" variant="outline" className="min-h-11 shrink-0" disabled={!serverAddress}
             onClick={() => void copyAddress()}>Copy address</Button>
         </div>
-        {isLoopbackAddress(serverAddress) && <ReaderAddressGuidance>
-          Open Bombadil at that address, then copy the sync URL here.
-        </ReaderAddressGuidance>}
+        {isLoopbackAddress(serverAddress) && <p className="text-sm text-muted-foreground">
+          Open Bombadil at an address your reader can reach, then copy the sync address.
+        </p>}
         <p role="status" className={copyStatus ? "text-sm text-muted-foreground" : "sr-only"}>{copyStatus}</p>
       </div>
       <Button asChild variant="outline"><Link href="/sync">Open Inbox</Link></Button>

@@ -30,7 +30,7 @@ export default function PromptEditor({
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" disabled={disabled} aria-label={`Edit prompt for ${title}`}>
+        <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={disabled} aria-label={`Edit prompt for ${title}`}>
           Edit prompt
         </Button>
       </DialogTrigger>

@@ -11,8 +11,13 @@ export const settingsSections = [
       id: "ai-features-heading", label: "AI features",
       children: [
         { id: "model-providers", label: "Model providers" },
-        { id: "ai-prompt-heading", label: "Book lookup" },
-        { id: "ai-similar_prompt-heading", label: "Similar books" },
+        {
+          id: "advanced-ai-settings", label: "Advanced AI settings",
+          children: [
+            { id: "ai-prompt-heading", label: "Book lookup" },
+            { id: "ai-similar_prompt-heading", label: "Similar books" },
+          ],
+        },
       ],
     }],
   },
