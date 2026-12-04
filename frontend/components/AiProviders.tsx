@@ -178,7 +178,7 @@ export default function AiProviders({
                     <Button type="button" size="icon" variant="ghost" disabled={busy || disabled}
                       aria-label={`Set ${provider.name} as default provider`} aria-pressed={isDefault}
                       title={isDefault ? "Default provider" : "Set as default provider"} onClick={() => onDefault(provider.id)}>
-                      <Star aria-hidden="true" className={isDefault ? "fill-current text-amber-500" : "text-muted-foreground"} />
+                      <Star aria-hidden="true" className={isDefault ? "fill-current text-gold" : "text-muted-foreground"} />
                     </Button>
                     <div className="min-w-0 space-y-1">
                       <p className="break-words text-sm font-medium">{provider.name}</p>

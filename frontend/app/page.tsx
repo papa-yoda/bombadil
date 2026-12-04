@@ -152,7 +152,7 @@ export default function HomePage() {
       </div>
 
       <div
-        className={addedBook ? "book-added-toast fixed inset-x-4 top-28 z-45 rounded-xl bg-green-100 p-3 pr-11 text-green-950 shadow-lg sm:left-auto sm:w-96 md:right-6 md:top-16 [.dark_&]:bg-green-900 [.dark_&]:text-green-50" : "sr-only"}
+        className={addedBook ? "book-added-toast fixed inset-x-4 top-28 z-45 rounded-xl bg-success p-3 pr-11 text-success-foreground shadow-lg sm:left-auto sm:w-96 md:right-6 md:top-16" : "sr-only"}
         data-closing={toastClosing}
       >
         <div role="status" className="flex items-start gap-2 text-sm">
@@ -168,14 +168,14 @@ export default function HomePage() {
         {addedBook && (
           <>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="ghost" className="hover:bg-green-200 hover:text-current [.dark_&]:hover:bg-green-800 [.dark_&]:hover:text-current" onClick={() => setSelectedBook(addedBook)}>View book</Button>
+              <Button size="sm" variant="ghost" className="hover:bg-success-foreground/10 hover:text-current" onClick={() => setSelectedBook(addedBook)}>View book</Button>
               {addedBook.status === "TBR" && (
-                <Button size="sm" variant="ghost" className="bg-green-800 text-white hover:bg-green-950 hover:text-white [.dark_&]:bg-green-100 [.dark_&]:text-green-950 [.dark_&]:hover:bg-green-200 [.dark_&]:hover:text-green-950" disabled={queueing} onClick={() => void queueAddedBook(addedBook)}>
+                <Button size="sm" variant="ghost" className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground" disabled={queueing} onClick={() => void queueAddedBook(addedBook)}>
                   {queueing ? "Adding…" : "Add to Up Next"}
                 </Button>
               )}
             </div>
-            <Button size="icon" variant="ghost" aria-label="Dismiss confirmation" className="absolute right-1.5 top-1.5 size-8 hover:bg-green-200 hover:text-current [.dark_&]:hover:bg-green-800 [.dark_&]:hover:text-current" onClick={() => setToastClosing(true)}>
+            <Button size="icon" variant="ghost" aria-label="Dismiss confirmation" className="absolute right-1.5 top-1.5 size-8 hover:bg-success-foreground/10 hover:text-current" onClick={() => setToastClosing(true)}>
               <X size={16} />
             </Button>
             {addedBook.id === queueErrorId && (

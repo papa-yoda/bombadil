@@ -18,8 +18,8 @@ export default function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden md:flex w-56 flex-shrink-0 h-screen sticky top-0 bg-card border-r flex-col">
-      <div className="px-6 pt-6 pb-5">
+    <aside className="brand-rail hidden md:flex w-56 flex-shrink-0 h-screen sticky top-0 bg-sidebar text-sidebar-foreground flex-col">
+      <div className="px-5 pt-6 pb-5">
         <Brand />
       </div>
       <nav aria-label="Primary" className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
@@ -33,8 +33,8 @@ export default function Sidebar() {
               className={cn(
                 "flex items-center min-h-11 gap-3 rounded-md px-3 py-2.5 text-sm leading-5 transition-colors",
                 active
-                  ? "bg-accent font-semibold text-primary"
-                  : "font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                  ? "bg-sidebar-active font-semibold text-sidebar-active-foreground"
+                  : "font-medium text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground"
               )}
             >
               <Icon aria-hidden="true" strokeWidth={1.75} className="size-[18px] shrink-0" />

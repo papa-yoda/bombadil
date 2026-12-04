@@ -26,9 +26,9 @@ export default function BookCover({ url, calibreCoverUrl, title, author, size = 
 
   if (!effectiveUrl) {
     return (
-      <div aria-hidden="true" className={cn(cls, "flex shrink-0 flex-col justify-between gap-0.5 overflow-hidden rounded-md border bg-secondary text-secondary-foreground", size === "sm" ? "p-1" : "p-2", className)}>
+      <div aria-hidden="true" className={cn(cls, "flex shrink-0 flex-col justify-between gap-0.5 overflow-hidden rounded-sm bg-cover text-cover-foreground", size === "sm" ? "p-1" : "p-2", className)}>
         <span className={cn("hyphens-auto break-words font-[family-name:var(--font-serif)] font-semibold", size === "sm" ? "line-clamp-3 text-[10px] leading-[1.05]" : "line-clamp-3 text-[13px] leading-tight")}>{title}</span>
-        {author && <span className={cn("line-clamp-2 break-words text-muted-foreground", size === "sm" ? "text-[9px] leading-none" : "text-[10px] leading-tight")}>{author}</span>}
+        {author && <span className={cn("line-clamp-2 break-words text-cover-muted", size === "sm" ? "text-[9px] leading-none" : "text-[10px] leading-tight")}>{author}</span>}
       </div>
     );
   }

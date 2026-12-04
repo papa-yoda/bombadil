@@ -1,0 +1,58 @@
+[
+  {
+    "width": 1440,
+    "result": "PASS",
+    "checks": [
+      "local fonts loaded",
+      "keyboard search opens book",
+      "book sheet opens/closes",
+      "add dialog opens/closes",
+      "theme toggle persists on reload",
+      "all six routes fit viewport",
+      "no runtime errors"
+    ]
+  },
+  {
+    "width": 390,
+    "result": "PASS",
+    "checks": [
+      "local fonts loaded",
+      "keyboard search opens book",
+      "book sheet opens/closes",
+      "add dialog opens/closes",
+      "theme toggle persists on reload",
+      "all six routes fit viewport",
+      "no runtime errors"
+    ]
+  },
+  {
+    "width": 320,
+    "result": "PASS",
+    "checks": [
+      "local fonts loaded",
+      "keyboard search opens book",
+      "book sheet opens/closes",
+      "add dialog opens/closes",
+      "theme toggle persists on reload",
+      "all six routes fit viewport",
+      "no runtime errors"
+    ]
+  },
+  {
+    "width": 768,
+    "result": "PASS",
+    "checks": [
+      "local fonts loaded",
+      "keyboard search opens book",
+      "book sheet opens/closes",
+      "add dialog opens/closes",
+      "theme toggle persists on reload",
+      "all six routes fit viewport",
+      "no runtime errors"
+    ]
+  },
+  {
+    "states": "empty and backend failure",
+    "result": "PASS"
+  }
+]

@@ -41,9 +41,11 @@ import {
   YAxis,
 } from "recharts";
 
-const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"];
+const COLORS = Array.from({ length: 8 }, (_, i) => `hsl(var(--chart-${i + 1}))`);
 const STATUS_COLORS: Record<string, string> = {
-  TBR: "#94a3b8", "Up Next": "#3b82f6", Reading: "hsl(var(--progress))", Paused: "#8b5cf6", Finished: "#10b981", DNF: "#ef4444",
+  TBR: "hsl(var(--status-tbr))", "Up Next": "hsl(var(--status-next))",
+  Reading: "hsl(var(--status-reading))", Paused: "hsl(var(--status-paused))",
+  Finished: "hsl(var(--status-finished))", DNF: "hsl(var(--status-dnf))",
 };
 
 function formatPeriod(period: string, resolution: Resolution) {
