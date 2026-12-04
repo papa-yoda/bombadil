@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import FeatureSwitch from "../_components/FeatureSwitch";
 import FeatureCard from "../_components/FeatureCard";
-import SettingsAccordion from "../_components/SettingsAccordion";
 import { useSettingsSave } from "../_components/SettingsSave";
 
 type Config = {
@@ -19,16 +18,24 @@ type Config = {
 };
 type SyncState = { config: Config; synced_at: string | null; errors: string[] };
 
+class ExportRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 async function request<T>(action = "", method = "GET", config?: Config, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/obsidian/settings" + action, {
     method, signal,
     headers: config ? { "Content-Type": "application/json" } : undefined,
     body: config ? JSON.stringify(config) : undefined,
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : "Could not update Markdown export settings.");
+    throw new ExportRequestError(response.status,
+      typeof data?.detail === "string" ? data.detail : "Could not update Markdown export settings.");
   }
+  if (data === null) throw new Error("Could not read the Markdown export response.");
   return data;
 }
 
@@ -38,32 +45,33 @@ function message(error: unknown) {
 
 const example = "/Data/Highlights";
 
-function ExportFolderField({ value, change, error }: { value: string; change: (text: string) => void; error: string }) {
+function ExportFolderField({ id, value, change, error }: { id: string; value: string; change: (text: string) => void; error: string }) {
   return <div className="min-w-0 space-y-1">
     <label className="block space-y-1 text-sm font-medium">
       <span>Export folder</span>
-      <Input value={value} placeholder={example} maxLength={4096} aria-invalid={!!error}
-        aria-describedby="markdown-folder-help" onChange={event => change(event.target.value)} />
+      <Input id={id} value={value} placeholder={example} maxLength={4096} aria-invalid={!!error}
+        aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`} onChange={event => change(event.target.value)} />
     </label>
-    <p id="markdown-folder-help" className="text-xs text-muted-foreground">
+    <p id={`${id}-help`} className="text-xs text-muted-foreground">
       Absolute path on the Bombadil server. Each book is saved as Author/Book Title.md.
     </p>
-    {error && <p role="alert" className="wrap-anywhere text-sm text-destructive">{error}</p>}
+    {error && <p id={`${id}-error`} role="alert" className="wrap-anywhere text-sm text-destructive">{error}</p>}
   </div>;
 }
 
 export default function ObsidianSettings() {
   const [saved, setSaved] = useState<SyncState>();
   const [config, setConfig] = useState<Config>();
-  const [validationError, setValidationError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [validated, setValidated] = useState<Config>();
+  const [validation, setValidation] = useState<{ config: Config; error?: string }>();
   const [setup, setSetup] = useState<string | null>(null);
   const [setupError, setSetupError] = useState("");
+  const [setupSaved, setSetupSaved] = useState(false);
   const dirty = JSON.stringify(saved?.config) !== JSON.stringify(config);
   const needsValidation = !!config && (config.enabled ||
     (!!config.root_folder && config.root_folder !== saved?.config.root_folder));
+  const validationError = validation && validation.config === config ? validation.error ?? "" : "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,7 +82,9 @@ export default function ObsidianSettings() {
       if (!controller.signal.aborted) setError(message(err));
     });
     const interval = window.setInterval(() => {
-      request<SyncState>("", "GET", undefined, controller.signal).then(setSaved).catch(() => undefined);
+      request<SyncState>("", "GET", undefined, controller.signal).then(({ synced_at, errors }) => {
+        setSaved((current) => current && { ...current, synced_at, errors });
+      }).catch(() => undefined);
     }, 15000);
     return () => {
       controller.abort();
@@ -83,16 +93,16 @@ export default function ObsidianSettings() {
   }, []);
 
   useEffect(() => {
-    if (!config || !needsValidation) return;
+    if (!config || !dirty || !needsValidation) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       request<boolean>("/validate", "POST", config, controller.signal).then(() => {
         if (controller.signal.aborted) return;
-        setValidated(config);
-        setValidationError("");
+        setValidation({ config });
       }).catch((err) => {
         if (!controller.signal.aborted) {
-          setValidationError(message(err));
+          const error = err instanceof ExportRequestError && err.status === 422 ? err.message : undefined;
+          setValidation({ config, error });
         }
       });
     }, 300);
@@ -100,7 +110,7 @@ export default function ObsidianSettings() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [config, needsValidation]);
+  }, [config, dirty, needsValidation]);
 
   async function persist(next: Config) {
     const state = await request<SyncState>("", "PUT", next);
@@ -109,15 +119,28 @@ export default function ObsidianSettings() {
     setError("");
   }
 
-  useSettingsSave("obsidian", dirty, busy || !!(dirty && needsValidation && validated !== config), async () => {
-    if (!config) return;
-    try {
-      await persist(config);
-    } catch (err) {
-      setValidationError(message(err));
-      setValidated(undefined);
-      throw err;
-    }
+  const saveError = useSettingsSave("obsidian", {
+    label: "Markdown export", dirty, busy: busy || setup !== null,
+    editing: setup !== null && setup.length > 0,
+    blocker: dirty && needsValidation
+      ? validationError || (validation?.config !== config ? "Checking the export folder…" : undefined)
+      : undefined,
+    validate: async () => {
+      if (!needsValidation) return;
+      try {
+        await request<boolean>("/validate", "POST", config);
+      } catch (err) {
+        if (config && err instanceof ExportRequestError && err.status === 422) {
+          setValidation({ config, error: err.message });
+        }
+        throw err;
+      }
+    },
+    save: async () => { if (config) await persist(config); },
+    discard: () => {
+      setConfig(saved?.config);
+      setValidation(undefined);
+    },
   });
 
   if (!config) return (
@@ -145,13 +168,19 @@ export default function ObsidianSettings() {
     <Dialog open={setup !== null} onOpenChange={open => { if (!open && !busy) setSetup(null); }}>
       <DialogContent>
         <DialogTitle>Set up Markdown files</DialogTitle>
-        <DialogDescription>Choose an export folder on the Bombadil server.</DialogDescription>
+        <DialogDescription>Choose an export folder on the Bombadil server. Saving here turns on Markdown export immediately.</DialogDescription>
         <form className="space-y-4" onSubmit={async event => {
           event.preventDefault();
           if (setup === null || busy) return;
           setBusy(true);
           try {
-            await persist({ ...config, enabled: true, root_folder: setup });
+            const next = { ...(saved?.config ?? config), enabled: true, root_folder: setup };
+            await request<boolean>("/validate", "POST", next);
+            const state = await request<SyncState>("", "PUT", next);
+            setSaved(state);
+            setConfig({ ...config, enabled: state.config.enabled, root_folder: state.config.root_folder });
+            setError("");
+            setSetupSaved(true);
             setSetup(null);
           } catch (err) {
             setSetupError(message(err));
@@ -159,10 +188,10 @@ export default function ObsidianSettings() {
             setBusy(false);
           }
         }}>
-          <ExportFolderField value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
+          <ExportFolderField id="markdown-setup-folder" value={setup ?? ""} change={text => { setSetup(text); setSetupError(""); }} error={setupError} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => setSetup(null)}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save export settings now"}</Button>
           </div>
         </form>
       </DialogContent>
@@ -171,38 +200,42 @@ export default function ObsidianSettings() {
       id="obsidian"
       title="Markdown files"
       description="Write highlights and quotes to Markdown notes."
+      footer={!config.enabled && saveError && <p role="alert" className="px-4 pb-3 text-sm text-destructive">{saveError}</p>}
       toggle={{ checked: config.enabled, disabled: busy, onChange: enabled => {
+        setSetupSaved(false);
         if (enabled && !config.root_folder) {
           setSetup("");
           setSetupError("");
         } else {
-          setValidationError("");
           setConfig({ ...config, enabled, root_folder: enabled ? config.root_folder : saved?.config.root_folder ?? "" });
         }
       } }}
     >
-      <ExportFolderField value={config.root_folder} error={validationError} change={root_folder => {
-        setValidationError("");
+      {setupSaved && <p role="status" className="text-sm">Markdown export is enabled and the folder is saved.</p>}
+      <ExportFolderField id="markdown-export-folder" value={config.root_folder} error={validationError || saveError || ""} change={root_folder => {
+        setSetupSaved(false);
         setConfig({ ...config, root_folder });
       }} />
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-medium">Add stable ID</span>
-          <FeatureSwitch label="Add stable ID" checked={config.add_stable_id} disabled={busy}
-            onChange={add_stable_id => setConfig({ ...config, add_stable_id })} />
-        </div>
-        {config.add_stable_id && <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-medium">
-          Block ID format
-          <select className="rounded-md border border-input bg-background px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring"
-            value={config.stable_id_format} disabled={busy}
-            onChange={event => setConfig({
-              ...config, stable_id_format: event.target.value === "logseq" ? "logseq" : "obsidian",
-            })}>
-            <option value="obsidian">Obsidian</option>
-            <option value="logseq">Logseq</option>
+      <div>
+        <label className="flex items-center justify-between gap-2 text-sm font-medium">
+          <span>Add stable ID</span>
+          <select className="min-h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+            value={config.add_stable_id ? config.stable_id_format : "off"} disabled={busy}
+            onChange={(event) => {
+              const value = event.target.value;
+              setConfig({
+                ...config,
+                add_stable_id: value !== "off",
+                stable_id_format: value === "off" ? saved?.config.stable_id_format ?? config.stable_id_format
+                  : value === "logseq" ? "logseq" : "obsidian",
+              });
+            }}>
+            <option value="off">Off</option>
+            <option value="obsidian">Obsidian format</option>
+            <option value="logseq">Logseq format</option>
           </select>
-        </label>}
-        <div role="status">
+        </label>
+        <div role="status" className="has-[p]:mt-2">
           {saved?.config.add_stable_id && (!config.add_stable_id ||
             config.stable_id_format !== saved.config.stable_id_format) ? (
             <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm">
@@ -217,24 +250,26 @@ export default function ObsidianSettings() {
           ) : null}
         </div>
       </div>
-      <SettingsAccordion id="obsidian-sync" title="Sync">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">Automated</span>
-          <FeatureSwitch label="Automated" checked={config.automated} disabled={busy}
-            onChange={automated => setConfig({ ...config, automated })} />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" disabled={dirty || busy || !saved?.config.enabled}
-            onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
-          <span role="status" className="text-sm text-muted-foreground">
+      <div id="obsidian-sync" className="space-y-2 border-t pt-2">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">Automated sync</span>
+              <FeatureSwitch label="Automated sync" checked={config.automated} disabled={busy}
+                onChange={automated => setConfig({ ...config, automated })} />
+            </div>
+            <Button type="button" variant="outline" className="min-h-11 shrink-0 px-2" disabled={dirty || busy || !saved?.config.enabled}
+              onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
             {saved?.synced_at ? `Last attempt ${new Date(saved.synced_at).toLocaleString()}` : "No sync yet"}
-          </span>
+          </p>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!!saved?.errors.length && <ul role="alert" className="list-inside list-disc text-sm text-destructive">
           {saved.errors.map((item) => <li key={item}>{item}</li>)}
         </ul>}
-      </SettingsAccordion>
+      </div>
     </FeatureCard>
     </>
   );

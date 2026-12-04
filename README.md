@@ -12,7 +12,7 @@ Install Docker with Compose, then run this from the app directory:
 docker compose up -d --build
 ```
 
-Open http://localhost:3201 and add a book. Compose keeps the SQLite database and uploaded EPUBs in a named Docker volume. The first build downloads dependencies, including the frontend fonts.
+Open http://localhost:3201 and add a book. Compose keeps the SQLite database and uploaded EPUBs in a named Docker volume. The first build downloads dependencies. Frontend fonts are bundled locally.
 
 - [Self-hosting](docs/self-hosting.md) covers configuration, backups, and upgrades.
 - [Integrations](docs/integrations.md) covers Calibre, KOReader, Markdown notes, and AI providers.

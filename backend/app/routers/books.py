@@ -48,7 +48,19 @@ def _fetch_book(conn: sqlite3.Connection, book_id: int) -> dict:
     available = backend == "builtin" or calibre_available()
     ebook = stored_ebook(conn, book_id) if backend == "builtin" else None
     _populate_ebook_details(book, backend, available, ebook)
+    _internal_details(conn, book)
     return book
+
+
+def _internal_details(conn, book):
+    book_id = book["id"]
+    from app.services.calibre_sync import library
+    if book.get("calibre_id") and conn.execute("SELECT 1 FROM calibre_entries WHERE library=? AND book_id=? AND state='legacy'", (library(conn),book_id)).fetchone():
+        book["calibre_formats"] = get_book_formats(book["calibre_id"])
+    book["internal_formats"] = [r[0] for r in conn.execute("SELECT upper(fmt) FROM ebook_formats WHERE book_id=?", (book_id,))]
+    if stored_ebook(conn, book_id):
+        book["internal_formats"].append("EPUB")
+    book["file_sync"] = dict(conn.execute("SELECT upper(fmt),state FROM calibre_uploads WHERE book_id=?", (book_id,)))
 
 
 def _populate_ebook_details(
@@ -156,6 +168,7 @@ def list_books(
             ).fetchall()
         ]
         _populate_ebook_details(book, backend, ebook_library_available, ebooks.get(bid))
+        _internal_details(conn, book)
         books.append(book)
     return {"books": books, "total": len(books)}
 
@@ -410,7 +423,7 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
     position = data.up_next_position
     if position is not None and data.status != "Up Next":
         raise HTTPException(422, "A queue position requires Up Next status.")
-    if review is not None or position is not None:
+    if review is not None or data.status == "Up Next":
         conn.execute("BEGIN IMMEDIATE")
     existing = _fetch_book(conn, book_id)
     updates = data.model_dump(exclude_unset=True, exclude={"author_review", "author_variant", "up_next_position"})
@@ -460,7 +473,8 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
     if updates:
         # Log reading progress before updating the book
         if "current_page" in updates and updates["current_page"] is not None:
-            log_reading_progress(conn, book_id, updates["current_page"], source="manual")
+            log_reading_progress(conn, book_id, updates["current_page"], source="manual",
+                                 total_pages=updates.get("pages", existing["pages"]) or 0)
 
         # Convert date objects to strings
         for key in ("date_started", "date_finished"):
@@ -510,8 +524,3 @@ def delete_book(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
     obsidian.queue_after_commit(conn)
     if ebook:
         discard_file(ebook_path(ebook))
-    if book["ebook_storage"] == "calibre" and book.get("calibre_id"):
-        try:
-            remove_from_calibre(book["calibre_id"])
-        except Exception:
-            logger.warning("Failed to remove book %s from Calibre", book.get("id"), exc_info=True)

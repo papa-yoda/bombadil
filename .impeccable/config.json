@@ -1,3 +1,15 @@
 {
-  "buildPath": "code"
+  "buildPath": "code",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-04T03:15:58.605Z",
+        "reason": "Agent decision: retain the incumbent Inter for readable controls and body text on Bombadil's Operate surfaces; Literata supplies distinctive brand and heading typography. Impeccable new-work guidance explicitly permits workhorse UI faces for Operate/Read surfaces."
+      }
+    ]
+  }
 }

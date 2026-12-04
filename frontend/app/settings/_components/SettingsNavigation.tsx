@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { settingsSections, type SettingsHeading } from "../sections";
+import { UnsavedSettingsDot } from "./SettingsSave";
 
 function flatten(headings: readonly SettingsHeading[], parent?: string): { id: string; parent?: string }[] {
   return headings.flatMap(({ id, children }) => [{ id, parent }, ...flatten(children ?? [], id)]);
@@ -37,7 +39,8 @@ function scrollToHeading(area: HTMLElement, target: HTMLElement, behavior: Scrol
 export default function SettingsNavigation() {
   const [active, setActive] = useState<string>(firstSection);
   const [available, setAvailable] = useState<string[]>(() => settingsSections.map(({ id }) => id));
-  const mobileNav = useRef<HTMLDivElement>(null);
+  const pickerOpen = useRef(false);
+  const pickerTarget = useRef<HTMLElement | null>(null);
   const selected = useRef<string>(firstSection);
   const pinned = useRef(false);
   const waitingForAnchor = useRef<string | null>(null);
@@ -67,7 +70,7 @@ export default function SettingsNavigation() {
       });
     }
 
-    function followHash() {
+    function followHash(focus: boolean) {
       if (!area) return;
       const id = location.hash.slice(1) || firstSection;
       if (!parents.has(id)) {
@@ -81,8 +84,15 @@ export default function SettingsNavigation() {
       const target = nearestTarget(area, id);
       if (target) {
         select(target.id);
-        scrollToHeading(area, target, "instant", false);
+        const focused = document.activeElement;
+        const canMoveFocus = focused === document.body
+          || (focused instanceof HTMLAnchorElement && focused.hash === location.hash);
+        scrollToHeading(area, target, "instant", focus && canMoveFocus && target.id === id);
       }
+    }
+
+    function handleHashChange() {
+      followHash(true);
     }
 
     function updateTargets() {
@@ -91,7 +101,7 @@ export default function SettingsNavigation() {
       setAvailable((current) => current.join(" ") === ids.join(" ") ? current : ids);
       const pending = waitingForAnchor.current;
       if (pending && ids.includes(pending)) {
-        followHash();
+        followHash(initialAnchor);
       } else if (!ids.includes(selected.current)) {
         pinned.current = true;
         select(nearestTarget(area, selected.current)?.id ?? firstSection);
@@ -134,7 +144,7 @@ export default function SettingsNavigation() {
       if (section) resize.observe(section);
     }
     updateTargets();
-    if (initialAnchor) followHash();
+    if (initialAnchor) followHash(true);
 
     area.addEventListener("scroll", updateActive, { passive: true });
     area.addEventListener("wheel", resumeScrollTracking, { passive: true });
@@ -143,7 +153,7 @@ export default function SettingsNavigation() {
     area.addEventListener("keydown", handleKeyboard);
     document.addEventListener("pointerdown", stopFollowingInitialAnchor);
     document.addEventListener("keydown", stopFollowingInitialAnchor);
-    window.addEventListener("hashchange", followHash);
+    window.addEventListener("hashchange", handleHashChange);
     return () => {
       mutations.disconnect();
       resize.disconnect();
@@ -154,81 +164,96 @@ export default function SettingsNavigation() {
       area.removeEventListener("keydown", handleKeyboard);
       document.removeEventListener("pointerdown", stopFollowingInitialAnchor);
       document.removeEventListener("keydown", stopFollowingInitialAnchor);
-      window.removeEventListener("hashchange", followHash);
+      window.removeEventListener("hashchange", handleHashChange);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, []);
 
-  function navigate(event: MouseEvent<HTMLAnchorElement>, id: string) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  function navigate(id: string, focus: boolean) {
     const area = document.getElementById("settings-scroll");
     const target = area && findTarget(area, id);
     if (!area || !target) return;
-    event.preventDefault();
     waitingForAnchor.current = null;
     pinned.current = true;
     if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);
     select(id);
-    scrollToHeading(area, target, matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", true);
+    scrollToHeading(area, target, matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", focus);
+    return target;
   }
 
+  function navigateLink(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (navigate(id, true)) event.preventDefault();
+  }
+
+  let sectionId = active;
+  for (let parent = parents.get(sectionId); parent; parent = parents.get(sectionId)) sectionId = parent;
+
   function link({ id, label }: SettingsHeading, compact = false) {
+    const current = compact ? active === id : sectionId === id;
     return (
       <a href={`#${id}`} aria-current={active === id ? "location" : undefined}
-        onClick={(event) => navigate(event, id)}
+        onClick={(event) => navigateLink(event, id)}
         className={cn(
-          "flex shrink-0 items-center rounded-md px-2 font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          compact ? "min-h-8 text-xs" : "min-h-11 text-sm lg:min-h-9",
-          active === id ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+          "flex items-center gap-2 rounded-md px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          compact ? "min-h-8 text-xs" : "min-h-9 text-sm",
+          current ? "bg-accent font-semibold text-accent-foreground" : "font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground",
         )}>
         {label}
+        {!compact && <UnsavedSettingsDot sectionId={id} />}
       </a>
     );
   }
 
-  function sidebar(items: readonly SettingsHeading[], nested = false) {
+  function shortcuts(items: readonly SettingsHeading[]) {
+    const targets = items.filter(({ id }) => available.includes(id));
+    if (!targets.length) return null;
     return (
-      <ul className={nested ? "ml-2 space-y-0.5 border-l pl-2" : "space-y-1"}>
-        {items.filter(({ id }) => available.includes(id)).map((heading) => (
+      <ul className="mt-0.5 ml-2 space-y-0.5 border-l pl-2">
+        {targets.map((heading) => (
           <li key={heading.id}>
-            {link(heading, nested)}
-            {heading.children?.some(({ id }) => available.includes(id)) && sidebar(heading.children, true)}
+            {link(heading, true)}
+            {heading.children && shortcuts(heading.children)}
           </li>
         ))}
       </ul>
     );
   }
 
-  let sectionId = active;
-  for (let parent = parents.get(sectionId); parent; parent = parents.get(sectionId)) sectionId = parent;
-  const section = settingsSections.find(({ id }) => id === sectionId);
-  const children = (section?.children ?? []).flatMap((heading: SettingsHeading) => [heading, ...(heading.children ?? [])])
-    .filter(({ id }) => available.includes(id));
-
-  useEffect(() => {
-    for (const id of new Set([sectionId, active])) {
-      const link = mobileNav.current?.querySelector<HTMLElement>(`a[href="#${id}"]`);
-      const row = link?.closest("ul");
-      if (!link || !row?.clientWidth) continue;
-      const item = link.getBoundingClientRect();
-      const bounds = row.getBoundingClientRect();
-      if (item.left < bounds.left) row.scrollLeft += item.left - bounds.left;
-      if (item.right > bounds.right) row.scrollLeft += item.right - bounds.right;
-    }
-  }, [active, sectionId]);
-
   return (
     <nav aria-label="Settings sections" className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-      <div className="hidden lg:block">{sidebar(settingsSections)}</div>
-      <div ref={mobileNav} className="min-w-0 border-b pb-1 lg:hidden">
-        <ul className="flex gap-1 overflow-x-auto">
-          {settingsSections.map((heading) => <li key={heading.id} className="shrink-0 whitespace-nowrap">{link(heading)}</li>)}
-        </ul>
-        {children.length > 0 && (
-          <ul aria-label={section?.label} className="flex gap-1 overflow-x-auto">
-            {children.map((heading) => <li key={heading.id} className="shrink-0 whitespace-nowrap">{link(heading)}</li>)}
-          </ul>
-        )}
+      <ul className="hidden space-y-1 lg:block">
+        {settingsSections.map((heading) => (
+          <li key={heading.id}>
+            {link(heading)}
+            {sectionId === heading.id && shortcuts(heading.children)}
+          </li>
+        ))}
+      </ul>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-b pb-2 lg:hidden">
+        <label htmlFor="settings-section-picker" className="text-sm font-medium">Jump to section</label>
+        <Select value={sectionId} onOpenChange={(open) => { pickerOpen.current = open; }}
+          onValueChange={(id) => {
+            const target = navigate(id, false);
+            if (pickerOpen.current) pickerTarget.current = target ?? null;
+          }}>
+          <SelectTrigger id="settings-section-picker" className="h-11 min-w-0 bg-card shadow-none">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="w-[var(--radix-select-trigger-width)]" onCloseAutoFocus={(event) => {
+            if (!pickerTarget.current) return;
+            // After a jump, tab into the destination instead of returning to the picker.
+            event.preventDefault();
+            pickerTarget.current.focus({ preventScroll: true });
+            pickerTarget.current = null;
+          }}>
+            {settingsSections.map(({ id, label }) => (
+              <SelectItem key={id} value={id} textValue={label} className="min-h-11">
+                <span className="inline-flex items-center gap-2">{label}<UnsavedSettingsDot sectionId={id} /></span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </nav>
   );

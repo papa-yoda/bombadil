@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import init_db
 from app.routers import ai_lookup, books, calibre, covers, ebook_storage, highlights, integrations, koreader, kosync, lists, obsidian, search, stats
 
+from app.services.calibre_sync import worker
 from app.services.obsidian import WAKE
 from app.services.ebook_storage import initialize_storage
 
@@ -19,13 +20,14 @@ async def lifespan(app: FastAPI):
     init_db()
     initialize_storage()
     stop = Event()
+    calibre_task = asyncio.create_task(asyncio.to_thread(worker, stop))
     notes_task = asyncio.create_task(obsidian.periodic_sync(stop))
     try:
         yield
     finally:
         stop.set()
         WAKE.set()
-        await notes_task
+        await asyncio.gather(notes_task, calibre_task)
 
 app = FastAPI(title="Reading Tracker API", lifespan=lifespan)
 

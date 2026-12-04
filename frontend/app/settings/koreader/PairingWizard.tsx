@@ -1,20 +1,17 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  approveKOReaderPairing, checkKOReaderPairing, createKOReaderPairingCode, getKOReaderPairingRequests,
+  ApiError, approveKOReaderPairing, checkKOReaderPairing, createKOReaderPairingCode, getKOReaderPairingRequests,
   type KOReaderDevice, type KOReaderPairingRequest,
 } from "@/lib/api";
+import { isLoopbackAddress, useReaderAddress } from "./readerAddress";
 
 type Permissions = Pick<KOReaderDevice, "ebook_delivery" | "highlight_uploads">;
-
-const pluginPath = "/api/koreader";
-const subscribe = () => () => {};
-const getPluginAddress = () => window.location.origin + pluginPath;
 
 export default function PairingWizard({ onClose, onVerified, onApply }: {
   onClose: () => void;
@@ -31,7 +28,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const address = useSyncExternalStore(subscribe, getPluginAddress, () => pluginPath);
+  const address = useReaderAddress("/api/koreader");
   const server = (serverOverride ?? address).trim().replace(/\/+$/, "");
   const validServer = /^https?:\/\/[a-zA-Z0-9.\[\]:-]+\/api\/koreader$/.test(server);
 
@@ -42,7 +39,9 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
     try {
       await work();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not verify this reader.");
+      setError(err instanceof ApiError && (err.status === 404 || err.status === 409)
+        ? err.message
+        : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -57,7 +56,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
     void run(async () => {
       const { device_id } = await checkKOReaderPairing(pairing.code);
       if (device_id === null) {
-        setMessage("This code has not been used yet. Pair in KOReader, then check again.");
+        setMessage("Enter the code in KOReader, then check again.");
         return;
       }
       setReader(await onVerified(device_id));
@@ -70,8 +69,8 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
         <DialogHeader className="pr-8 text-left">
           <DialogTitle>Pair a KOReader device</DialogTitle>
           <DialogDescription>{reader
-            ? "Connection verified. Choose which features to enable for this reader."
-            : "Start pairing on the reader, then approve its request here."}</DialogDescription>
+            ? "Your reader is paired. Choose what to turn on. Select Apply, then Save settings."
+            : "Start on your reader, then approve the code here."}</DialogDescription>
         </DialogHeader>
         {reader ? (
           <fieldset className="space-y-2">
@@ -79,39 +78,41 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
             <label className="flex min-h-10 items-center gap-2 text-sm">
               <input type="checkbox" checked={permissions.ebook_delivery}
                 onChange={(event) => setPermissions({ ...permissions, ebook_delivery: event.target.checked })} />
-              Ebook delivery
+              Send ebooks to this reader
             </label>
             <label className="flex min-h-10 items-center gap-2 text-sm">
               <input type="checkbox" checked={permissions.highlight_uploads}
                 onChange={(event) => setPermissions({ ...permissions, highlight_uploads: event.target.checked })} />
-              Highlight uploads
+              Import highlights from this reader
             </label>
           </fieldset>
         ) : (
           <>
             <div className="space-y-2">
-              <Label htmlFor="plugin-server-address">Server address for the reader</Label>
+              <Label htmlFor="plugin-server-address">Bombadil address</Label>
               <Input id="plugin-server-address" type="url" value={serverOverride ?? address}
                 onChange={(event) => setServerOverride(event.target.value)} />
-              <p className="text-sm text-muted-foreground">
-                For a self-signed certificate, use your server’s LAN address over HTTP on trusted Wi-Fi.
-              </p>
+              {isLoopbackAddress(server) && <p className="text-sm text-muted-foreground">
+                Replace the address with one your reader can use to open Bombadil. Keep /api/koreader at the end.
+              </p>}
               {validServer && (
                 <Button asChild variant="outline">
-                  <a href={`/api/koreader/plugin.zip?server=${encodeURIComponent(server)}`} download>Download preconfigured plugin</a>
+                  <a href={`/api/koreader/plugin.zip?server=${encodeURIComponent(server)}`} download>Download plugin</a>
                 </Button>
               )}
             </div>
             <p className="text-sm text-muted-foreground">
-              Extract the plugin into KOReader’s plugins folder, replacing the previous version, and restart KOReader.
-              On the reader, choose Tools → Reading Tracker → Pair reader. The plugin menu still uses the Reading Tracker name.
+              Unzip the download into KOReader’s plugins folder. Replace the old copy if asked, then restart KOReader.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              In KOReader, open Tools → Reading Tracker → Pair reader.
             </p>
             <Button type="button" className="justify-self-start" disabled={busy}
               onClick={() => void run(async () => { setRequests(await getKOReaderPairingRequests()); })}>
-              {requests === null ? "Find pairing requests" : "Refresh pairing requests"}
+              {requests === null ? "Find my reader" : "Check again"}
             </Button>
             {requests?.length === 0 && <p role="status" className="text-sm text-muted-foreground">
-              No readers are waiting. Start pairing on your reader, then refresh.
+              No reader found. Select Pair reader in KOReader, then check again.
             </p>}
             {!!requests?.length && (
               <ul className="space-y-2" aria-label="Waiting readers">
@@ -122,7 +123,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
                       onClick={() => void run(async () => {
                         const { device_id } = await approveKOReaderPairing(entry.id);
                         setReader(await onVerified(device_id));
-                      })}>Approve matching code</Button>
+                      })}>Approve code</Button>
                   </li>
                 ))}
               </ul>
@@ -130,13 +131,15 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
             <details className="rounded-md border p-3 text-sm">
               <summary className="cursor-pointer">Pair with a typed code</summary>
               <div className="mt-3 space-y-3">
-                <p className="text-muted-foreground">For older plugins, choose Pair reader. For newer plugins, choose Pair with a typed code.</p>
+                <p className="text-muted-foreground">
+                  In KOReader’s Reading Tracker menu, select Pair with a typed code. If you don’t see it, select Pair reader.
+                </p>
                 <Button type="button" variant="outline" disabled={busy} onClick={generate}>
-                  {pairing ? "New code" : "Generate pairing code"}
+                  {pairing ? "Get a new code" : "Get a code"}
                 </Button>
                 {pairing && (
                   <>
-                    <Label htmlFor="reader-pairing-code">Single-use pairing code</Label>
+                    <Label htmlFor="reader-pairing-code">Code to enter in KOReader</Label>
                     <Input id="reader-pairing-code" readOnly value={pairing.code} onFocus={(event) => event.currentTarget.select()} />
                     <Button type="button" disabled={busy} onClick={verify}>Check connection</Button>
                   </>
@@ -150,7 +153,7 @@ export default function PairingWizard({ onClose, onVerified, onApply }: {
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
           {reader && (
-            <Button type="button" onClick={() => onApply(reader.id, permissions)}>Finish setup</Button>
+            <Button type="button" onClick={() => onApply(reader.id, permissions)}>Apply</Button>
           )}
         </div>
       </DialogContent>

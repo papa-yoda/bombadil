@@ -4,6 +4,7 @@ import logging
 import shutil
 import sqlite3
 from pathlib import Path
+from io import BytesIO
 from typing import BinaryIO
 from urllib.parse import quote
 
@@ -41,8 +42,12 @@ def _require_builtin(conn: sqlite3.Connection) -> None:
 
 @router.get("/{book_id}/ebook")
 @integration_operation
-def download_ebook(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
-    _require_builtin(conn)
+def download_ebook(book_id: int, fmt: str = "epub", conn: sqlite3.Connection = Depends(get_db)):
+    if fmt.lower() != "epub":
+        row = conn.execute("SELECT filename,content,length(content) AS size_bytes FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id,fmt.lower())).fetchone()
+        if row is None:
+            raise HTTPException(404, "File unavailable.")
+        return stream_ebook(BytesIO(row["content"]), row, "application/octet-stream")
     ebook = stored_ebook(conn, book_id)
     if ebook is None:
         raise HTTPException(404, "No EPUB is stored for this book.")
@@ -53,10 +58,10 @@ def download_ebook(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
     return stream_ebook(file, ebook)
 
 
-def stream_ebook(file: BinaryIO, ebook: sqlite3.Row) -> StreamingResponse:
+def stream_ebook(file: BinaryIO, ebook: sqlite3.Row, media_type: str = "application/epub+zip") -> StreamingResponse:
     return StreamingResponse(
         iter(lambda: file.read(CHUNK_SIZE), b""),
-        media_type="application/epub+zip",
+        media_type=media_type,
         headers={
             "Content-Length": str(ebook["size_bytes"]),
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(ebook['filename'], safe='')}",
@@ -67,8 +72,12 @@ def stream_ebook(file: BinaryIO, ebook: sqlite3.Row) -> StreamingResponse:
 
 @router.delete("/{book_id}/ebook", status_code=204)
 @integration_operation
-def delete_ebook(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
-    _require_builtin(conn)
+def delete_ebook(book_id: int, fmt: str = "epub", conn: sqlite3.Connection = Depends(get_db)):
+    conn.execute("DELETE FROM calibre_uploads WHERE book_id=? AND fmt=?", (book_id,fmt.lower()))
+    if fmt.lower() != "epub":
+        conn.execute("DELETE FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id,fmt.lower()))
+        conn.commit()
+        return
     if not conn.execute("SELECT 1 FROM books WHERE id = ?", (book_id,)).fetchone():
         raise HTTPException(404, "Book not found.")
     if ebook := stored_ebook(conn, book_id):
@@ -186,20 +195,6 @@ def import_ebook(book_id: int, conn: sqlite3.Connection = Depends(get_db)):
 @settings_router.put("/storage")
 @integration_operation
 def set_storage(data: StorageUpdate, conn: sqlite3.Connection = Depends(get_db)):
-    current = storage_backend(conn)
-    if data.backend == current:
-        return _storage_settings(conn)
-    if data.backend == "calibre":
-        if not calibre_available():
-            raise HTTPException(409, "Connect a Calibre library first.")
-        if conn.execute("SELECT 1 FROM stored_ebooks LIMIT 1").fetchone():
-            raise HTTPException(409, "This library already contains files in Reading Tracker storage.")
-    else:
-        preview = _import_preview(conn)
-        if any(book["status"] == "ready" for book in preview["books"]):
-            raise HTTPException(409, "Import the remaining EPUBs before switching storage.")
-        unavailable = any(book["status"] == "missing" or book["unsupported_formats"] for book in preview["books"])
-        if unavailable and not data.allow_unavailable:
-            raise HTTPException(409, "Confirm that the unavailable formats will stay in Calibre before switching.")
-    change_storage(conn, data.backend)
+    if data.backend != "builtin":
+        raise HTTPException(409, "Bombadil stores ebook uploads internally.")
     return _storage_settings(conn)

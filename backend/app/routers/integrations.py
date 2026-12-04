@@ -39,7 +39,7 @@ def _state(conn: sqlite3.Connection) -> dict:
     configured = False
     if settings.effective_folder:
         try:
-            configured = check_folder(allowed_folder(settings.effective_folder))["readable"]
+            configured = check_folder(allowed_folder(settings.effective_folder))["writable"]
         except ValueError:
             pass
     return {
@@ -156,8 +156,11 @@ def save_integration(data: IntegrationUpdate, conn: sqlite3.Connection = Depends
         folder = str(_resolve(data.folder)) if data.folder is not None else None
         effective = folder or current.deployment_folder
         if effective and (data.enabled or not unchanged):
-            if not check_folder(_resolve(effective))["readable"]:
+            access = check_folder(_resolve(effective))
+            if not access["readable"]:
                 raise HTTPException(422, "Choose a readable Calibre library containing metadata.db.")
+            if not access["writable"]:
+                raise HTTPException(422, "Bombadil needs write access to both metadata.db and its library folder.")
         elif data.enabled and not effective:
             raise HTTPException(422, "Choose a folder before enabling this integration.")
 
@@ -165,11 +168,12 @@ def save_integration(data: IntegrationUpdate, conn: sqlite3.Connection = Depends
     if not unchanged:
         previous_path = Path(current.effective_folder).resolve() if current.effective_folder else None
         next_path = Path(new_effective).resolve() if new_effective else None
-        if next_path != previous_path and conn.execute(
-            "SELECT 1 FROM books WHERE calibre_id IS NOT NULL LIMIT 1",
-        ).fetchone():
-            raise HTTPException(409, "This tracker has books linked to the current Calibre library. Choose the current library to preserve those links.")
-
+        if next_path != previous_path:
+            conn.execute("UPDATE books SET calibre_id=NULL WHERE calibre_id IS NOT NULL")
+            conn.execute("""UPDATE books SET calibre_id=(SELECT remote_id FROM calibre_entries
+                         WHERE library=? AND book_id=books.id LIMIT 1)
+                         WHERE id IN (SELECT book_id FROM calibre_entries WHERE library=?)""",
+                         (new_effective,new_effective))
     conn.execute(
         """INSERT INTO integration_settings (integration, enabled, folder) VALUES (?, ?, ?)
            ON CONFLICT(integration) DO UPDATE SET enabled=excluded.enabled, folder=excluded.folder""",

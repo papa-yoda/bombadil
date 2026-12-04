@@ -1,15 +1,16 @@
 "use client";
 
 import { useBookChanges } from "@/lib/bookChanges";
+import { progressPercentage } from "@/lib/readingProgress";
 import { useInbox } from "@/components/layout/InboxStatus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addSyncItem, getBooks, getInbox, KoSyncDocument, linkDocument, reindexHashes, setSyncDismissal, updateBookStatus } from "@/lib/api";
+import { retryCalibreIssues, type CalibreRetry, addSyncItem, getBooks, getInbox, KoSyncDocument, linkDocument, reindexHashes, setSyncDismissal, updateBookStatus } from "@/lib/api";
 import { Book } from "@/lib/types";
 import { useCallback, useEffect, useState } from "react";
 
 export default function InboxPage() {
-  const { documents, refresh: refreshInbox, markRead } = useInbox();
+  const { documents, calibre, refresh: refreshInbox, markRead } = useInbox();
   const [dismissed, setDismissed] = useState<KoSyncDocument[]>([]);
   const [showDismissed, setShowDismissed] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
@@ -33,6 +34,23 @@ export default function InboxPage() {
     if (documents && !showDismissed && document.visibilityState === "visible") markRead(documents);
   }, [documents, markRead, showDismissed]);
 
+  const [retrying, setRetrying] = useState(false);
+  const [retryNotice, setRetryNotice] = useState("");
+  async function retryCalibre(target: CalibreRetry) {
+    setRetrying(true);
+    setError(null);
+    setRetryNotice("");
+    try {
+      const result = await retryCalibreIssues(target);
+      setRetryNotice(result.queued ? "Calibre retry queued." : "This sync no longer needs a retry.");
+      await refreshInbox();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not retry Calibre sync.");
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   const visible = showDismissed ? dismissed : documents;
 
   const match = async () => {
@@ -54,7 +72,7 @@ export default function InboxPage() {
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold font-[family-name:var(--font-serif)]">Inbox</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Link documents and review items that may be finished.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Review reading activity and sync issues.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" aria-pressed={showDismissed} onClick={() => setShowDismissed((current) => !current)}>
@@ -69,7 +87,25 @@ export default function InboxPage() {
         </header>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {documents === null && !error && <p role="status" className="text-sm text-muted-foreground">Loading syncs…</p>}
-        {documents && visible?.length === 0 && (
+        {!showDismissed && retryNotice && <p role="status" className="text-sm text-muted-foreground">{retryNotice}</p>}
+        {!showDismissed && calibre.length > 0 && (
+          <section aria-labelledby="calibre-inbox-heading" className="space-y-2">
+            <h2 id="calibre-inbox-heading" className="text-sm font-semibold">Calibre sync failures</h2>
+            <ul className="divide-y rounded-lg border">
+              {calibre.map(issue => (
+                <li key={issue.key} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <p className="font-medium">{issue.title}</p>
+                    {issue.detail && <p className="text-muted-foreground">{issue.detail}</p>}
+                  </div>
+                  <Button variant="outline" size="sm" disabled={retrying} aria-label={`Retry ${issue.title}`}
+                    onClick={() => void retryCalibre(issue.target)}>Retry</Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {documents && visible?.length === 0 && (showDismissed || !calibre.length) && (
           <p className="rounded-lg border p-4 text-sm text-muted-foreground">
             {showDismissed ? "No dismissed syncs." : "No syncs need review."}
           </p>
@@ -128,7 +164,7 @@ function InboxItem({ doc, books, refresh, disabled, dismissed }: {
           {[
             doc.book_status,
             doc.device,
-            doc.percentage != null && `${Math.floor(doc.percentage * 100)}% synced`,
+            doc.percentage != null && `${progressPercentage(doc.percentage)}% synced`,
             doc.updated_at && new Date(doc.updated_at.endsWith("Z") ? doc.updated_at : `${doc.updated_at}Z`).toLocaleString(),
           ].filter(Boolean).join(" · ") || "No progress synced"}
         </p>

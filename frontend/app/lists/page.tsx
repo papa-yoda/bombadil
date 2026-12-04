@@ -1,12 +1,13 @@
 "use client";
 
-import { applyBookChange, useBookChanges } from "@/lib/bookChanges";
+import { applyBookChange, publishBookChange, useBookChanges } from "@/lib/bookChanges";
 import { createList, deleteList, getBooks, getLists, renameList } from "@/lib/api";
 import { Book, ListItem } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import BookCover from "@/components/BookCover";
+import BookModal from "@/components/BookModal";
 import BookProgress from "@/components/BookProgress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/
 export default function ListsPage() {
   const [lists, setLists] = useState<ListItem[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState<ListItem | null>(null);
@@ -29,6 +31,7 @@ export default function ListsPage() {
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const cancelDelete = useRef<HTMLButtonElement>(null);
   const newListInput = useRef<HTMLInputElement>(null);
+  const bookTrigger = useRef<{ button: HTMLButtonElement; listId: number } | null>(null);
 
   useBookChanges((change) => setBooks((current) => applyBookChange(current, change)));
 
@@ -92,6 +95,15 @@ export default function ListsPage() {
 
   const booksForList = (name: string) => books.filter((b) => b.lists.includes(name));
   const deletingCount = deleting ? booksForList(deleting.name).length : 0;
+  const selectedBook = books.find((book) => book.id === selectedBookId);
+
+  function restoreBookFocus() {
+    const origin = bookTrigger.current;
+    const target = origin?.button.isConnected
+      ? origin.button
+      : origin ? document.querySelector<HTMLButtonElement>(`[data-list-trigger="${origin.listId}"]`) : null;
+    (target ?? newListInput.current)?.focus({ preventScroll: true });
+  }
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -144,12 +156,12 @@ export default function ListsPage() {
                   value={String(list.id)}
                   className="border-b"
                 >
-                  <div className="flex items-center gap-1 pr-2 [&>h3]:min-w-0 [&>h3]:flex-1">
-                    <AccordionTrigger className="gap-2 px-4 py-3 text-left hover:no-underline">
-                      <span className="min-w-0 flex-1 break-words font-[family-name:var(--font-serif)] text-xl font-semibold">{list.name}</span>
+                  <div className="flex items-center gap-1 pr-2 [&>h2]:min-w-0 [&>h2]:flex-1">
+                    <AccordionTrigger data-list-trigger={list.id} heading="h2" className="min-w-0 gap-2 px-4 py-3 text-left hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] font-[family-name:var(--font-serif)] text-xl font-semibold">{list.name}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">{listBooks.length}</span>
                     </AccordionTrigger>
-                    <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Rename ${list.name}`}
+                    <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:size-9" disabled={busy} aria-label={`Rename ${list.name}`}
                       onClick={() => {
                         setEditName(list.name);
                         setEditError("");
@@ -157,7 +169,7 @@ export default function ListsPage() {
                       }}>
                       <Pencil aria-hidden="true" />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Delete ${list.name}`}
+                    <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:size-9" disabled={busy} aria-label={`Delete ${list.name}`}
                       onClick={(event) => {
                         deleteTrigger.current = event.currentTarget;
                         setDeleteError("");
@@ -175,7 +187,13 @@ export default function ListsPage() {
                           <div key={book.id} className="flex items-center gap-2 px-4 py-3">
                             <BookCover url={book.cover_url} calibreCoverUrl={book.calibre_cover_url} title={book.title} author={book.author} size="sm" />
                             <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 break-words font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</p>
+                              <button type="button" className="block min-h-8 max-w-full rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                onClick={(event) => {
+                                  bookTrigger.current = { button: event.currentTarget, listId: list.id };
+                                  setSelectedBookId(book.id);
+                                }}>
+                                <span className="line-clamp-2 [overflow-wrap:anywhere] font-[family-name:var(--font-serif)] text-lg font-semibold leading-tight">{book.title}</span>
+                              </button>
                               {book.author && <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>}
                               <BookProgress book={book} />
                             </div>
@@ -191,6 +209,15 @@ export default function ListsPage() {
         </div>
         )}
       </div>
+      {selectedBook && (
+        <BookModal key={selectedBook.id} book={selectedBook}
+          onClose={() => setSelectedBookId(null)}
+          restoreFocus={restoreBookFocus}
+          onUpdated={(book, relatedBookIds) => publishBookChange({ book, relatedBookIds })}
+          onImported={(book) => publishBookChange({ book })}
+          onDeleted={(deletedId) => publishBookChange({ deletedId })}
+        />
+      )}
       <Dialog open={editing !== null} onOpenChange={(open) => { if (!open && !busy) setEditing(null); }}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-sm">
           <DialogHeader className="pr-6 text-left">

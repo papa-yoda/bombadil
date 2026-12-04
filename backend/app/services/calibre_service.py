@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import logging
 import os
 import re
@@ -69,10 +70,23 @@ def _fix_ownership(calibre_id: int) -> None:
             logger.debug("Could not chown %s", author_dir)
 
 
+def _run_calibre_command(program: str, *args: str, timeout: int) -> subprocess.CompletedProcess[str]:
+    executable = shutil.which(program)
+    if executable is None:
+        raise RuntimeError(f"Calibre command '{program}' is missing. Install Calibre on the Bombadil backend and retry.")
+
+    cmd = [executable, *args]
+    env = os.environ.copy()
+    if wrapper := shutil.which("xvfb-run"):
+        cmd = [wrapper, "-a", *cmd]
+    else:
+        env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+
+
 def _run_calibredb(*args: str) -> subprocess.CompletedProcess[str]:
     """Run a calibredb command with the library path."""
-    cmd = ["xvfb-run", "-a", CALIBREDB, *args, "--library-path", str(_library_path())]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    result = _run_calibre_command(CALIBREDB, *args, "--library-path", str(_library_path()), timeout=120)
     if result.returncode != 0:
         logger.error("calibredb error: %s", result.stderr)
         raise RuntimeError(f"calibredb failed: {result.stderr.strip()}")
@@ -105,7 +119,6 @@ def search_calibre_books(query: str) -> list[dict]:
             LEFT JOIN ratings r ON brl.rating = r.id
             WHERE b.title LIKE ? OR b.author_sort LIKE ?
             ORDER BY b.title COLLATE NOCASE
-            LIMIT 50
             """,
             (f"%{query}%", f"%{query}%"),
         ).fetchall()
@@ -213,7 +226,16 @@ def list_book_files() -> list[tuple[int, str, Path]]:
 
 def add_book_to_calibre(file_path: Path, metadata: dict) -> int:
     """Add a book file to Calibre and return the new calibre_id."""
-    result = _run_calibredb("add", str(file_path))
+    marker = metadata.get("sync_tag")
+    if marker:
+        with closing(_get_calibre_conn()) as remote:
+            previous = remote.execute("""SELECT l.book FROM books_tags_link l JOIN tags t ON l.tag=t.id
+                                         WHERE t.name=?""", (marker,)).fetchone()
+        if previous:
+            _set_metadata(previous[0], metadata)
+            return previous[0]
+    options = ["--tags", marker, "--duplicates"] if marker else []
+    result = _run_calibredb("add", *options, str(file_path))
 
     # Parse output to get new book ID
     # Output looks like: "Added book ids: 42"
@@ -245,7 +267,7 @@ def _set_metadata(calibre_id: int, metadata: dict) -> None:
         fields.extend(["--field", f"rating:{rating}"])
 
     # Build tags from status and lists
-    tags = []
+    tags = [metadata["sync_tag"]] if metadata.get("sync_tag") else []
     if status := metadata.get("status"):
         tags.append(f"status:{status}")
     for lst in metadata.get("lists", []):
@@ -303,16 +325,16 @@ def _rebuild_epub_toc(calibre_id: int) -> None:
     try:
         with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as tmp:
             tmp_path = tmp.name
-        cmd = [
-            "xvfb-run", "-a", "ebook-convert",
+        result = _run_calibre_command(
+            "ebook-convert",
             str(epub_path), tmp_path,
             "--use-auto-toc",
             "--level1-toc=//h:h1",
             "--level2-toc=//h:h2",
             "--level3-toc=//h:h3",
             "--no-default-epub-cover",
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            timeout=300,
+        )
         if result.returncode != 0:
             logger.warning("TOC rebuild failed for book %d: %s", calibre_id, result.stderr)
         else:
@@ -331,8 +353,9 @@ def _embed_cover_in_epub(calibre_id: int, cover_path: str) -> None:
         logger.debug("No EPUB file for calibre book %d, skipping cover embed", calibre_id)
         return
     try:
-        cmd = ["xvfb-run", "-a", "ebook-polish", "--cover", cover_path, str(epub_path), str(epub_path)]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        result = _run_calibre_command(
+            "ebook-polish", "--cover", cover_path, str(epub_path), str(epub_path), timeout=120,
+        )
         if result.returncode != 0:
             logger.warning("ebook-polish cover embed failed for book %d: %s", calibre_id, result.stderr)
         else:

@@ -1,18 +1,15 @@
 import type { Book } from "@/lib/types";
+import { bookProgressPercentage } from "@/lib/readingProgress";
 import { cn } from "@/lib/utils";
 
-export default function BookProgress({ book, edge = false }: { book: Book; edge?: boolean }) {
-  const pages = book.pages && book.pages > 0 ? book.pages : null;
-  const position = book.current_page ?? (
-    pages !== null && book.progress !== null ? Math.round(pages * book.progress) : null
-  );
-  const fraction = pages !== null && position !== null ? position / pages : book.progress;
-  const percent = fraction === null ? null : Math.round(Math.max(0, Math.min(1, fraction)) * 100);
-  if (position === null && percent === null) return null;
-
-  const label = position !== null
-    ? `Page ${position}${pages !== null ? ` of ${pages}` : ""}`
-    : `${percent}% read`;
+export default function BookProgress({ book, edge = false, showUnknown = false }: {
+  book: Pick<Book, "pages" | "current_page" | "progress">;
+  edge?: boolean;
+  showUnknown?: boolean;
+}) {
+  const percent = bookProgressPercentage(book);
+  if (percent === null && !showUnknown && book.current_page === null && book.progress === null) return null;
+  const label = percent === null ? "Progress unknown" : `${percent}% read`;
 
   return (
     <div className={edge ? undefined : "mt-1 max-w-64 space-y-1"}>

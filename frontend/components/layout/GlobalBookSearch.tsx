@@ -57,9 +57,9 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input ref={input} className="w-full bg-background pl-9" role="combobox" type="text" autoComplete="off"
-            aria-label="Search books" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${id}-results`}
+            aria-label="Search library" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${id}-results`}
             aria-activedescendant={expanded && books[active] ? `${id}-book-${books[active].id}` : undefined}
-            placeholder="Search books…" value={query} onFocus={() => setOpen(true)}
+            placeholder="Search library…" value={query} onFocus={() => setOpen(true)}
             onChange={(event) => {
               setQuery(event.target.value);
               setActive(-1);

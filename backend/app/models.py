@@ -95,6 +95,8 @@ class BookResponse(BookBase):
     ebook_storage: Literal["builtin", "calibre"] = "calibre"
     stored_ebook: StoredEbook | None = None
     ebook_library_available: bool = False
+    internal_formats: list[str] = []
+    file_sync: dict[str,str] = {}
     calibre_formats: list[str] = []
     calibre_cover_url: Optional[str] = None
     sort_order: int = 0

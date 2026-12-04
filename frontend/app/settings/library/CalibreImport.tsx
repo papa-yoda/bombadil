@@ -75,7 +75,7 @@ export default function CalibreImport({ onSwitch }: { onSwitch: (allowUnavailabl
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-1">
-        <h4 className="font-medium">Switch to Bombadil storage</h4>
+        <h4 className="font-medium">Switch to internal storage</h4>
         <InfoTip label="importing from Calibre">Copy EPUBs linked to existing books. Reading history stays attached and the original files stay in Calibre.</InfoTip>
       </div>
       <Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>
@@ -106,7 +106,7 @@ export default function CalibreImport({ onSwitch }: { onSwitch: (allowUnavailabl
           {unavailable && pending.length === 0 && (
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-              I understand that missing EPUBs and other formats won’t be available in Bombadil storage.
+              I understand that missing EPUBs and other formats won’t be available in internal storage.
             </label>
           )}
           {pending.length > 0 ? (
@@ -115,7 +115,7 @@ export default function CalibreImport({ onSwitch }: { onSwitch: (allowUnavailabl
             </Button>
           ) : (
             <Button disabled={busy || (unavailable && !acknowledged)} onClick={() => onSwitch(acknowledged)}>
-              Switch to Bombadil storage
+              Switch to internal storage
             </Button>
           )}
         </>

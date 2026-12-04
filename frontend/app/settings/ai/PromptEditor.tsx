@@ -22,7 +22,7 @@ export default function PromptEditor({
   const [draft, setDraft] = useState(value);
 
   const dirty = open && draft !== value;
-  useSettingsSave(id, dirty, dirty, async () => {});
+  useSettingsSave(id, { label: title, dirty: false, editing: dirty, busy: open });
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -30,7 +30,7 @@ export default function PromptEditor({
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" disabled={disabled} aria-label={`Edit prompt for ${title}`}>
+        <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={disabled} aria-label={`Edit prompt for ${title}`}>
           Edit prompt
         </Button>
       </DialogTrigger>
@@ -55,7 +55,7 @@ export default function PromptEditor({
           <Button type="button" onClick={() => {
             if (dirty) onApply(draft);
             setOpen(false);
-          }}>Apply prompt</Button>
+          }}>Apply to draft</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -14,7 +14,7 @@ export default function RatingStars({ value, onChange, readonly = false, size = 
     <div className="flex items-center gap-0.5" role={readonly ? "img" : "group"} aria-label={readonly ? (value == null ? "Unrated" : `${value} out of 5 stars`) : "Rating"}>
       {[1, 2, 3, 4, 5].map((star) => {
         const filled = value !== null && star <= value;
-        const icon = <Star aria-hidden="true" size={size} className={filled ? "fill-primary text-primary" : "text-muted-foreground"} />;
+        const icon = <Star aria-hidden="true" size={size} className={filled ? "fill-gold text-gold" : "text-muted-foreground"} />;
         return readonly ? <span key={star}>{icon}</span> : (
           <button
             key={star}

@@ -12,7 +12,10 @@ async function proxy(
   const ebookStorageAction = integration === "ebook-library" && (
     segments.length === 2 && (
       action === "storage" && (request.method === "GET" || request.method === "PUT")
-      || action === "import-preview" && request.method === "GET"
+      || action === "monitor" && request.method === "PUT"
+      || ["import","review","retry"].includes(action) && request.method === "POST"
+      || action === "status" && request.method === "GET"
+      || ["import-preview", "import-candidates"].includes(action) && request.method === "GET"
     )
     || segments.length === 3 && action === "import" && /^\d+$/.test(segments[2]) && request.method === "POST"
   );

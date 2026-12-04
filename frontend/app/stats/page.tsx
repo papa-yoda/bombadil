@@ -24,7 +24,7 @@ import {
   TimeRange,
 } from "@/lib/types";
 import { useRequest } from "@/lib/useRequest";
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -37,35 +37,123 @@ import {
   PieChart,
   ResponsiveContainer,
   Tooltip,
+  usePlotArea,
   XAxis,
   YAxis,
 } from "recharts";
 
-const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"];
+const COLORS = Array.from({ length: 8 }, (_, i) => `hsl(var(--chart-${i + 1}))`);
 const STATUS_COLORS: Record<string, string> = {
-  TBR: "#94a3b8", "Up Next": "#3b82f6", Reading: "hsl(var(--progress))", Paused: "#8b5cf6", Finished: "#10b981", DNF: "#ef4444",
+  TBR: "hsl(var(--status-tbr))", "Up Next": "hsl(var(--status-next))",
+  Reading: "hsl(var(--status-reading))", Paused: "hsl(var(--status-paused))",
+  Finished: "hsl(var(--status-finished))", DNF: "hsl(var(--status-dnf))",
 };
 
-function formatPeriod(period: string, resolution: Resolution) {
+function formatPeriod(period: string, resolution: Resolution, full = false) {
   if (resolution === "day") {
     const d = new Date(period + "T00:00:00");
-    return d.toLocaleString("default", { month: "short", day: "numeric" });
+    return d.toLocaleString("default", { month: full ? "long" : "short", day: "numeric", year: full ? "numeric" : undefined });
   }
   if (resolution === "week") {
     // Format: "2026-W12" → "W12 '26"
     const parts = period.split("-W");
-    if (parts.length === 2) return `W${parts[1]} '${parts[0].slice(2)}`;
+    if (parts.length === 2) return full ? `Week ${Number(parts[1])}, ${parts[0]}` : `W${parts[1]} '${parts[0].slice(2)}`;
     return period;
   }
   // month: "2026-03" → "Mar '26"
   const [y, mo] = period.split("-");
-  return new Date(+y, +mo - 1, 1).toLocaleString("default", { month: "short", year: "2-digit" });
+  return new Date(+y, +mo - 1, 1).toLocaleString("default", { month: full ? "long" : "short", year: full ? "numeric" : "2-digit" });
 }
 
-function BooksPopup({ title, books, onClose }: { title: string; books: Book[]; onClose: () => void }) {
+function ActivityAxis({ activity, resolution }: { activity: ReadingActivity[]; resolution: Resolution }) {
+  const plot = usePlotArea();
+  const [labelWidth, setLabelWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return;
+    let active = true;
+    const measure = () => {
+      if (!active) return;
+      context.font = `10px ${getComputedStyle(document.body).fontFamily}`;
+      setLabelWidth(activity.reduce((width, { period }) =>
+        Math.max(width, context.measureText(formatPeriod(period, resolution)).width), 0));
+    };
+    measure();
+    void document.fonts.ready.then(measure);
+    return () => { active = false; };
+  }, [activity, resolution]);
+
+  let ticks: string[] | undefined;
+  if (plot && plot.width > 0 && labelWidth !== null && activity.length > 1) {
+    const step = Math.max(1, Math.ceil((labelWidth + 12) * activity.length / plot.width));
+    const last = activity.length - 1;
+    const divisions = Math.floor(last / step);
+    ticks = divisions > 0
+      ? Array.from({ length: divisions + 1 }, (_, index) => activity[Math.round(index * last / divisions)].period)
+      : [activity[0].period];
+  }
+
+  return (
+    <XAxis dataKey="period" ticks={ticks} allowDuplicatedCategory={false}
+      tick={{ fontSize: 10, fill: chartColors.text }} minTickGap={8} height={30}
+      interval="preserveStartEnd" tickFormatter={(period: string) => formatPeriod(period, resolution)} />
+  );
+}
+
+function ActivityDetails({ activity, resolution, canOpenBooks, onOpen }: {
+  activity: ReadingActivity[];
+  resolution: Resolution;
+  canOpenBooks: boolean;
+  onOpen: (period: ReadingActivity, trigger: HTMLButtonElement) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-2 border-t">
+      <summary className="cursor-pointer rounded-sm px-1 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+        View activity details
+      </summary>
+      {open && (
+        <div className="max-h-80 overflow-auto overscroll-contain">
+          <table className="w-full text-left text-sm tabular-nums">
+            <caption className="sr-only">Reading activity by {resolution}</caption>
+            <thead className="sticky top-0 bg-card text-xs text-muted-foreground">
+              <tr><th className="px-1 py-2" scope="col">Period</th><th className="px-1 py-2 text-right" scope="col">Books finished</th><th className="px-1 py-2 text-right" scope="col">Pages read</th></tr>
+            </thead>
+            <tbody className="divide-y border-t">
+              {activity.map((period) => {
+                const label = formatPeriod(period.period, resolution, true);
+                return (
+                  <tr key={period.period}>
+                    <th scope="row" className="px-1 py-2 font-medium">{label}</th>
+                    <td className="px-1 text-right">
+                      {canOpenBooks && period.books > 0 ? (
+                        <button type="button" aria-label={`${period.books} finished ${period.books === 1 ? "book" : "books"} in ${label}`}
+                          className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-sm underline underline-offset-4 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                          onClick={(event) => onOpen(period, event.currentTarget)}>{period.books}</button>
+                      ) : period.books}
+                    </td>
+                    <td className="px-1 text-right">{period.pages}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  );
+}
+
+function BooksPopup({ title, books, onClose, restoreFocus }: {
+  title: string;
+  books: Book[];
+  onClose: () => void;
+  restoreFocus?: () => boolean;
+}) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg max-h-[80vh] flex flex-col overflow-hidden p-0 gap-0">
+      <DialogContent className="max-w-lg max-h-[80vh] flex flex-col overflow-hidden p-0 gap-0"
+        onCloseAutoFocus={(event) => { if (restoreFocus?.()) event.preventDefault(); }}>
         <DialogHeader className="px-5 py-4 border-b flex-shrink-0">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-xs">{books.length} book{books.length !== 1 ? "s" : ""}</DialogDescription>
@@ -141,7 +229,7 @@ function ChartCard({ title, children, toolbar, hint = true, featured = false }: 
       <div className="p-5">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 id={titleId} className={featured ? "font-[family-name:var(--font-serif)] text-2xl font-semibold" : "font-[family-name:var(--font-serif)] text-xl font-semibold"}>{title}</h3>
+            <h2 id={titleId} className={featured ? "font-[family-name:var(--font-serif)] text-2xl font-semibold" : "font-[family-name:var(--font-serif)] text-xl font-semibold"}>{title}</h2>
             {hint && <p className="text-xs mt-1 text-muted-foreground">Click any section to see books</p>}
           </div>
           {toolbar}
@@ -206,6 +294,7 @@ export default function StatsPage() {
   const [resolution, setResolution] = useState<Resolution>("month");
   const [timeRange, setTimeRange] = useState<TimeRange>("current_year");
   const [popup, setPopup] = useState<{ title: string; books: Book[] } | null>(null);
+  const activityTrigger = useRef<HTMLButtonElement>(null);
   const loadActivity = useCallback(
     (signal: AbortSignal) => getReadingActivity(resolution, timeRange, signal),
     [resolution, timeRange],
@@ -224,21 +313,16 @@ export default function StatsPage() {
     setRevision((current) => current + 1);
   });
 
-  const showPopup = (title: string, books: Book[]) => setPopup({ title, books });
+  const showPopup = (title: string, books: Book[], trigger?: HTMLButtonElement) => {
+    activityTrigger.current = trigger ?? null;
+    setPopup({ title, books });
+  };
 
-  const onActivityClick = (data: ReadingActivity) => {
+  const onActivityClick = (data: ReadingActivity, trigger?: HTMLButtonElement) => {
     if (!allBooks) return;
-    const period = data.period;
-    let books: Book[];
-    if (resolution === "month") {
-      books = allBooks.filter((b) => b.status === "Finished" && b.date_finished?.startsWith(period));
-    } else if (resolution === "day") {
-      books = allBooks.filter((b) => b.status === "Finished" && b.date_finished === period);
-    } else {
-      const ids = new Set(data.book_ids);
-      books = allBooks.filter((book) => ids.has(book.id));
-    }
-    showPopup(`Finished in ${formatPeriod(period, resolution)}`, books);
+    const ids = new Set(data.book_ids);
+    const books = allBooks.filter((book) => ids.has(book.id));
+    showPopup(`Finished in ${formatPeriod(data.period, resolution, true)}`, books, trigger);
   };
 
   const onGenreClick = (data: StatsByGenre) => {
@@ -253,9 +337,7 @@ export default function StatsPage() {
     if (allBooks) showPopup(`${data.rating}★ rated books`, allBooks.filter((b) => b.rating === data.rating));
   };
 
-  const activityData = activity.result.status === "success"
-    ? activity.result.data.map((period) => ({ ...period, periodLabel: formatPeriod(period.period, resolution) }))
-    : [];
+  const activityData = useMemo(() => activity.result.status === "success" ? activity.result.data : [], [activity.result]);
   const statusData = overview.result.status === "success"
     ? Object.entries(overview.result.data.by_status).map(([name, value]) => ({ name, value }))
     : [];
@@ -267,7 +349,8 @@ export default function StatsPage() {
       </div>
 
       <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
-        <section aria-label="Overview">
+        <section aria-labelledby="stats-overview">
+          <h2 id="stats-overview" className="sr-only">Overview</h2>
           <RequestContent
             request={overview}
             message="Could not load the library overview."
@@ -284,7 +367,8 @@ export default function StatsPage() {
           </RequestContent>
         </section>
 
-        <section aria-label="Reading pace">
+        <section aria-labelledby="stats-pace">
+          <h2 id="stats-pace" className="sr-only">Reading pace</h2>
           <RequestContent
             request={pace}
             message="Could not load reading pace."
@@ -319,28 +403,23 @@ export default function StatsPage() {
           >
             <RequestContent request={activity} message="Could not load reading activity." loading={<Skeleton className="h-[280px] w-full" />}>
               {() => activityData.length === 0 ? <EmptyChart>No reading activity for this period</EmptyChart> : (
-                <div role="img" aria-label={`Reading activity chart showing ${activityData.length} periods of data`}>
+                <>
                   <ResponsiveContainer width="100%" height={280}>
-                    <ComposedChart data={activityData}>
+                    <ComposedChart data={activityData} title="Reading activity">
                       <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                      <XAxis
-                        dataKey="periodLabel"
-                        tick={{ fontSize: 10, fill: chartColors.text }}
-                        interval={resolution === "day" ? Math.max(0, Math.floor(activityData.length / 15)) : "preserveStartEnd"}
-                        angle={resolution === "day" ? -45 : 0}
-                        textAnchor={resolution === "day" ? "end" : "middle"}
-                        height={resolution === "day" ? 50 : 30}
-                      />
+                      <ActivityAxis activity={activityData} resolution={resolution} />
                       <YAxis yAxisId="left" allowDecimals={false} tick={{ fontSize: 11, fill: chartColors.text }} width={28} />
                       <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: chartColors.text }} width={40} />
-                      <Tooltip {...tooltipStyles} formatter={(val, name) => [val, name === "books" ? "Books" : "Pages"]} labelFormatter={(l) => l} />
+                      <Tooltip {...tooltipStyles} formatter={(val, name) => [val, name === "books" ? "Books" : "Pages"]}
+                        labelFormatter={(period) => typeof period === "string" ? formatPeriod(period, resolution, true) : period} />
                       <Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span className="text-muted-foreground">{v === "books" ? "Books finished" : "Pages read"}</span>} />
                       <Bar yAxisId="left" dataKey="books" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} cursor={bookCursor}
                         onClick={allBooks ? (_, index) => onActivityClick(activityData[index]) : undefined} />
                       <Line yAxisId="right" dataKey="pages" stroke="hsl(var(--progress))" strokeWidth={2} dot={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
-                </div>
+                  <ActivityDetails activity={activityData} resolution={resolution} canOpenBooks={Boolean(allBooks)} onOpen={onActivityClick} />
+                </>
               )}
             </RequestContent>
           </ChartCard>
@@ -424,7 +503,14 @@ export default function StatsPage() {
         </div>
       </div>
 
-      {popup && <BooksPopup title={popup.title} books={popup.books} onClose={() => setPopup(null)} />}
+      {popup && (
+        <BooksPopup title={popup.title} books={popup.books} onClose={() => setPopup(null)}
+          restoreFocus={() => {
+            if (!activityTrigger.current?.isConnected) return false;
+            activityTrigger.current.focus({ preventScroll: true });
+            return true;
+          }} />
+      )}
     </div>
   );
 }

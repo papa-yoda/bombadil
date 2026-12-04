@@ -21,6 +21,8 @@ import SimilarBooks from "./SimilarBooks";
 import AuthorPicker from "./AuthorPicker";
 import { AuthorReviewDialog } from "./AuthorMatchReview";
 import { useAuthorReview } from "@/lib/useAuthorReview";
+import { bookProgressPercentage, progressPercentage } from "@/lib/readingProgress";
+import BookProgress from "./BookProgress";
 
 const METADATA_FIELDS = [
   "title", "author", "pages", "year_published", "format", "isbn",
@@ -55,6 +57,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const [deletingFormat, setDeletingFormat] = useState<string | null>(null);
   const [removingFormat, setRemovingFormat] = useState(false);
   const [showCoverSearch, setShowCoverSearch] = useState(false);
+  const [progressUnit, setProgressUnit] = useState<"page" | "percentage">("percentage");
   const [linkedDocs, setLinkedDocs] = useState<KoSyncDocument[] | null>(null);
   const [unlinkedDocs, setUnlinkedDocs] = useState<KoSyncDocument[]>([]);
   const [reindexing, setReindexing] = useState(false);
@@ -65,22 +68,19 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const authorMatch = useAuthorReview();
   const form = { ...book, ...draft };
   const builtinStorage = book.ebook_storage === "builtin";
-  const ebookFormats = builtinStorage ? (book.stored_ebook ? ["EPUB"] : []) : book.calibre_formats;
+  const internal = book.internal_formats ?? (book.stored_ebook ? ["EPUB"] : []);
+  const ebookFormats = [...new Set([...internal, ...book.calibre_formats])];
   const hasChanges = Object.keys(draft).length > 0;
   const isDialog = presentation === "dialog";
   const Content = isDialog ? DialogContent : SheetContent;
   const manualProgress = linkedDocs?.length === 0;
   const syncBusy = linking || reindexing || unlinking !== null;
   const totalPages = form.pages && form.pages > 0 ? form.pages : null;
-  const progress = manualProgress ? form.progress : book.progress;
-  const currentPage = (manualProgress ? form.current_page : book.current_page)
-    ?? (totalPages && progress != null ? Math.round(totalPages * progress) : null);
-  const trackedProgress = totalPages && currentPage != null ? currentPage / totalPages : progress;
-  const progressPercent = trackedProgress == null
-    ? null
-    : Math.round(Math.max(0, Math.min(1, trackedProgress)) * 100);
-  const progressValue = totalPages ? currentPage : progressPercent;
-  const progressLabel = totalPages ? "Current page" : "Reading progress percentage";
+  const progressBook = manualProgress ? form : book;
+  const pageEntry = progressUnit === "page";
+  const progressValue = pageEntry
+    ? form.current_page ?? (totalPages !== null && form.progress !== null ? Math.round(totalPages * form.progress) : null)
+    : bookProgressPercentage(progressBook);
   const resolvedAuthor = authorMatch.selection?.author ?? form.author;
   const relatedCredits = resolvedAuthor && resolvedAuthor !== book.author && authorCredit?.author === book.author
     && authorCredit.books.length > 1 ? authorCredit : null;
@@ -235,7 +235,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     setRemovingFormat(true);
     setUploadError(null);
     try {
-      if (builtinStorage) await deleteStoredEbook(book.id);
+      if (internal.includes(format)) await deleteStoredEbook(book.id, format);
       else if (book.calibre_id !== null) await deleteFormat(book.calibre_id, format);
       onUpdated(await getBook(book.id));
       setDeletingFormat(null);
@@ -266,7 +266,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
         <input
           ref={fileInputRef}
           type="file"
-          accept={builtinStorage ? ".epub" : ".epub,.pdf,.mobi,.azw3,.cbz,.cbr,.fb2"}
+          accept=".epub,.pdf,.mobi,.azw3,.cbz,.cbr,.fb2"
           onChange={handleUpload}
           className="hidden"
         />
@@ -363,50 +363,51 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         )}
                       </div>
 
-                      {(manualProgress || progressValue != null) && (
-                        <div className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                          {totalPages && <span>Page</span>}
-                          {manualProgress ? (
-                            <Input
-                              type="number"
-                              aria-label={progressLabel}
-                              min={0}
-                              max={totalPages ?? 100}
-                              step={1}
-                              disabled={syncBusy}
-                              className={`${NUMBER_INPUT_STYLE} w-14 px-1.5`}
-                              value={progressValue ?? ""}
-                              placeholder="—"
-                              onChange={(event) => {
-                                const value = event.currentTarget.valueAsNumber;
-                                const maximum = totalPages ?? 100;
-                                const amount = Number.isFinite(value)
-                                  ? Math.max(0, Math.min(maximum, Math.round(value)))
-                                  : null;
-                                if (totalPages) set("current_page", amount);
-                                set("progress", amount == null ? null : amount / maximum);
-                              }}
-                            />
-                          ) : (
-                            <span className="font-medium text-foreground">{progressValue}</span>
-                          )}
-                          <span>{totalPages ? `of ${totalPages}` : "%"}</span>
-                        </div>
-                      )}
                     </div>
-                    {progressPercent != null && (
-                      <div
-                        role="progressbar"
-                        aria-label="Reading progress"
-                        aria-valuenow={progressPercent}
-                        className="h-0.5 overflow-hidden rounded-full bg-border"
-                      >
-                        <div
-                          className="h-full rounded-full bg-progress motion-safe:transition-[width]"
-                          style={{ width: `${progressPercent}%` }}
+                    {manualProgress && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Select value={progressUnit} onValueChange={(value) => setProgressUnit(value as typeof progressUnit)}>
+                          <SelectTrigger aria-label="Progress entry unit" className="w-auto gap-2">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="percentage">Percentage</SelectItem>
+                            <SelectItem value="page">Page</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          type="number"
+                          aria-label={pageEntry ? "Current page" : "Reading progress percentage"}
+                          aria-describedby={pageEntry && totalPages === null ? `${titleInputId}-page-count` : undefined}
+                          min={0}
+                          max={pageEntry ? totalPages ?? undefined : 100}
+                          step={1}
+                          disabled={syncBusy || (pageEntry && totalPages === null)}
+                          className={`${NUMBER_INPUT_STYLE} w-16 px-2`}
+                          value={progressValue ?? ""}
+                          placeholder="—"
+                          onChange={(event) => {
+                            const value = event.currentTarget.valueAsNumber;
+                            const maximum = pageEntry ? totalPages : 100;
+                            if (maximum === null) return;
+                            const amount = Number.isFinite(value)
+                              ? Math.max(0, Math.min(maximum, Math.round(value)))
+                              : null;
+                            const fraction = amount === null ? null : amount / maximum;
+                            set("current_page", pageEntry ? amount
+                              : totalPages !== null && fraction !== null ? Math.round(totalPages * fraction) : null);
+                            set("progress", fraction);
+                          }}
                         />
+                        <span aria-hidden="true" className="tabular-nums text-muted-foreground">
+                          {pageEntry ? totalPages !== null && `of ${totalPages}` : "%"}
+                        </span>
+                        {pageEntry && totalPages === null && (
+                          <p id={`${titleInputId}-page-count`} className="basis-full text-muted-foreground">Add a page count in Book details to enter a page number.</p>
+                        )}
                       </div>
                     )}
+                    <BookProgress book={progressBook} showUnknown />
                   </div>
                 </div>
               </div>
@@ -518,7 +519,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 </dl>
               )}
 
-              {book.ebook_library_available && (editingBook || ebookFormats.length > 0) && (
+              {(editingBook || ebookFormats.length > 0) && (
                 <div className="border-t pt-4">
                   <Field label="eBook File">
                     {ebookFormats.length > 0 ? (
@@ -541,11 +542,11 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           ) : (
                             <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
                               <a
-                                href={builtinStorage ? getStoredEbookUrl(book.id) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
+                                href={internal.includes(fmt) ? getStoredEbookUrl(book.id, fmt) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
                               >
                                 <Download size={14} />
-                                {fmt}
+                                {fmt} {book.file_sync?.[fmt] && <span role="img" aria-label={`Calibre sync ${book.file_sync[fmt]}`} title={book.file_sync[fmt]}>{({pending:"◷", success:"✓", failed:"!"} as Record<string,string>)[book.file_sync[fmt]]}</span>}
                               </a>
                               {editingBook && <button
                                 onClick={() => setDeletingFormat(fmt)}
@@ -560,7 +561,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         {editingBook && (
                           <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
                             <Upload size={14} />
-                            {uploading ? "Uploading…" : builtinStorage ? "Replace EPUB" : "Add format"}
+                            {uploading ? "Uploading…" : "Add format"}
                           </Button>
                         )}
                       </div>
@@ -578,7 +579,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           {uploading ? "Uploading..." : "Upload eBook"}
                         </Button>
                         <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                          {builtinStorage ? "EPUB" : "EPUB, PDF, MOBI, AZW3"}
+                          EPUB, PDF, MOBI, AZW3, CBZ, CBR, FB2
                         </span>
                       </div>
                     ) : null}
@@ -663,7 +664,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                                 {[
                                   doc.title && doc.filename,
                                   doc.device,
-                                  doc.percentage != null && `${Math.round(doc.percentage * 100)}%`,
+                                  doc.percentage != null && `${progressPercentage(doc.percentage)}%`,
                                   doc.updated_at && new Date(doc.updated_at).toLocaleString(),
                                 ].filter(Boolean).join(" · ")}
                               </span>
