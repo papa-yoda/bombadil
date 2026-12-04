@@ -214,7 +214,8 @@ CREATE TABLE IF NOT EXISTS obsidian_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     config TEXT NOT NULL,
     synced_at TEXT,
-    errors TEXT NOT NULL DEFAULT '[]'
+    errors TEXT NOT NULL DEFAULT '[]',
+    successful_paths TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS obsidian_notes (

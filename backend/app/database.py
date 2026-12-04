@@ -221,6 +221,8 @@ def init_db(db_path: str | Path | None = None) -> None:
 
     if "active" not in {row["name"] for row in conn.execute("PRAGMA table_info(obsidian_notes)")}:
         conn.execute("ALTER TABLE obsidian_notes ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+    if "successful_paths" not in {row["name"] for row in conn.execute("PRAGMA table_info(obsidian_settings)")}:
+        conn.execute("ALTER TABLE obsidian_settings ADD COLUMN successful_paths TEXT NOT NULL DEFAULT '[]'")
     _migrate_markdown_export_settings(conn)
 
     # Backfill reading_log from finished books (one-time, idempotent)
