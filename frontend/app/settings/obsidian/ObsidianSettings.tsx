@@ -267,12 +267,12 @@ export default function ObsidianSettings() {
       <div id="obsidian-sync" className="space-y-2 border-t pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
-            <span className="text-sm font-medium">Automated sync</span>
+            <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">Automated sync</span>
             <FeatureSwitch label="Automated sync" checked={config.automated} disabled={busy}
               onChange={automated => setConfig({ ...config, automated })} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="min-h-11 px-2" disabled={dirty || busy || !saved?.config.enabled}
+            <Button type="button" variant="outline" className="min-h-11 shrink-0 px-2" disabled={dirty || busy || !saved?.config.enabled}
               onClick={() => void syncNow()}>{busy ? "Syncing…" : "Sync now"}</Button>
             <Dialog open={statusOpen} onOpenChange={setStatusOpen}>
               <DialogTrigger asChild>
@@ -283,7 +283,7 @@ export default function ObsidianSettings() {
               <DialogContent className="max-h-[80dvh] overflow-y-auto">
                 <DialogTitle>Markdown sync status</DialogTitle>
                 <DialogDescription>
-                  {saved?.synced_at ? <>Last sync <time dateTime={saved.synced_at}>{new Date(saved.synced_at).toLocaleString()}</time></> : "No sync yet"}
+                  {saved?.synced_at ? <>Last attempt <time dateTime={saved.synced_at}>{new Date(saved.synced_at).toLocaleString()}</time></> : "No sync yet"}
                 </DialogDescription>
                 {errors.length > 0 && <ul aria-label="Sync errors" className="divide-y text-sm text-destructive [overflow-wrap:anywhere]">
                   {errors.map(item => <li key={item} className="py-2">{item}</li>)}
