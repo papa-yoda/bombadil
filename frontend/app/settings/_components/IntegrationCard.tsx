@@ -87,9 +87,8 @@ export default function IntegrationCard({
     setFlow(null);
   }
 
-  useSettingsSave("20-calibre-folder", {
+  const saveError = useSettingsSave("20-calibre-folder", {
     label: name, dirty, busy: busy || flow !== null, editing: flow !== null && selection !== null,
-    validationField: enabled ? "calibre-choose-database" : id,
     validate: async () => {
       if (!enabled && (!folderChanged || !effectiveFolder)) return;
       const result = await checkIntegrationFolder(id, folder);
@@ -119,6 +118,7 @@ export default function IntegrationCard({
         actions={needsSetup && <Button type="button" size="sm" variant="outline"
           aria-label={`Set up ${name}`} onClick={() => start("setup")}>Set up</Button>}
         toggle={needsSetup ? undefined : { checked: enabled, disabled: busy, onChange: setEnabled }}
+        footer={!enabled && saveError && <p role="alert" className="px-4 pb-3 text-sm text-destructive">{saveError}</p>}
       >
         {enabled && (
           <>
@@ -130,8 +130,9 @@ export default function IntegrationCard({
               )}
             </div>
             {dirty && <p className="text-sm text-muted-foreground">Select Save settings to apply the Calibre library changes.</p>}
-            <Button id="calibre-choose-database" type="button" variant="outline" onClick={() => start("change")}>Choose database</Button>
+            <Button type="button" variant="outline" onClick={() => start("change")}>Choose database</Button>
             {folderChanged && <Button type="button" variant="ghost" onClick={() => setFolder(settings.folder)}>Cancel folder change</Button>}
+            {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
             {typeof children === "function" ? children(Boolean(effectiveFolder)) : children}
           </>
         )}

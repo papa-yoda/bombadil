@@ -120,15 +120,22 @@ export default function ObsidianSettings() {
     setError("");
   }
 
-  useSettingsSave("obsidian", {
-    label: "Markdown export", dirty, busy: busy || setup !== null, validationField: "markdown-export-folder",
+  const saveError = useSettingsSave("obsidian", {
+    label: "Markdown export", dirty, busy: busy || setup !== null,
     editing: setup !== null && setup.length > 0,
-    blocker: dirty && needsValidation && (validationError || validation?.config !== config) ? {
-      field: "markdown-export-folder",
-      message: validationError ? `Export folder · ${validationError}` : "Checking the export folder…",
-    } : undefined,
+    blocker: dirty && needsValidation
+      ? validationError || (validation?.config !== config ? "Checking the export folder…" : undefined)
+      : undefined,
     validate: async () => {
-      if (needsValidation) await request<boolean>("/validate", "POST", config);
+      if (!needsValidation) return;
+      try {
+        await request<boolean>("/validate", "POST", config);
+      } catch (err) {
+        if (config && err instanceof ExportRequestError && err.status === 422) {
+          setValidation({ config, error: err.message });
+        }
+        throw err;
+      }
     },
     save: async () => { if (config) await persist(config); },
     discard: () => {
@@ -194,6 +201,7 @@ export default function ObsidianSettings() {
       id="obsidian"
       title="Markdown files"
       description="Write highlights and quotes to Markdown notes."
+      footer={!config.enabled && saveError && <p role="alert" className="px-4 pb-3 text-sm text-destructive">{saveError}</p>}
       toggle={{ checked: config.enabled, disabled: busy, onChange: enabled => {
         setSetupSaved(false);
         if (enabled && !config.root_folder) {
@@ -205,7 +213,7 @@ export default function ObsidianSettings() {
       } }}
     >
       {setupSaved && <p role="status" className="text-sm">Markdown export is enabled and the folder is saved.</p>}
-      <ExportFolderField id="markdown-export-folder" value={config.root_folder} error={validationError} change={root_folder => {
+      <ExportFolderField id="markdown-export-folder" value={config.root_folder} error={validationError || saveError || ""} change={root_folder => {
         setSetupSaved(false);
         setConfig({ ...config, root_folder });
       }} />

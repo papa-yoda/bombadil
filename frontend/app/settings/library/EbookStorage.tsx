@@ -23,7 +23,7 @@ export default function EbookStorage() {
     return () => { active = false; };
   }, []);
 
-  useSettingsSave("30-storage", {
+  const saveError = useSettingsSave("30-storage", {
     label: "Ebook storage", dirty: target !== null,
     save: async () => {
       if (!target) return;
@@ -73,9 +73,12 @@ export default function EbookStorage() {
         <div className="rounded-lg border bg-card p-4">{importControls}</div>
       )}
       {target && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2">
-          <p className="text-sm">Switch to {target.backend === "calibre" ? "Calibre" : "Bombadil"} storage on save.</p>
-          <Button variant="ghost" size="sm" onClick={() => setTarget(null)}>Cancel switch</Button>
+        <div className="rounded-lg border bg-card px-4 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm">Switch to {target.backend === "calibre" ? "Calibre" : "Bombadil"} storage on save.</p>
+            <Button variant="ghost" size="sm" onClick={() => setTarget(null)}>Cancel switch</Button>
+          </div>
+          {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
         </div>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

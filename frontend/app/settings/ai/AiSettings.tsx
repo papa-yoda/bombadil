@@ -46,12 +46,12 @@ export default function AiSettings() {
     ...(settings?.providers ?? []).filter(({ id }) => !removals.includes(id)).map((provider) => updates[provider.id]?.provider ?? provider),
     ...Object.values(updates).filter(({ provider }) => provider.id < 0).map(({ provider }) => provider),
   ];
-  useSettingsSave("10-ai", {
+  const providerError = settings?.enabled && providers.length === 0
+    ? "Add a model provider to enable AI Integration." : undefined;
+  const saveError = useSettingsSave("10-ai", {
     label: "AI Integration", dirty: preferenceChanges || Object.keys(updates).length > 0 || removals.length > 0,
     busy: providerBusy,
-    blocker: settings?.enabled && providers.length === 0 ? {
-      field: "model-providers", message: "Add a model provider to enable AI Integration.",
-    } : undefined,
+    blocker: providerError,
     save: async (reportSaved) => {
       if (!settings) return;
       let next = settings;
@@ -171,9 +171,11 @@ export default function AiSettings() {
       info="Turning AI Integration off hides AI lookup and recommendations. Keep at least one provider to enable these features."
       actions={needsSetup && providerEditor}
       toggle={needsSetup ? undefined : { checked: settings.enabled, disabled, onChange: (enabled) => change({ enabled }) }}
+      footer={!settings.enabled && saveError && <p role="alert" className="px-4 pb-3 text-sm text-destructive">{saveError}</p>}
     >
       {settings.enabled && <>
         {providerEditor}
+        {(providerError || saveError) && <p role="alert" className="text-sm text-destructive">{providerError || saveError}</p>}
         {prompts.map(({ field, defaultField, title, description, providerField }) => {
           const id = `ai-${field}`;
           return (

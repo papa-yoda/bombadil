@@ -1,26 +1,26 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipPortal, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 
-type Blocker = { message: string; field: string };
 type SaveProgress = (step: string) => void;
 type Pending = {
   label: string;
   dirty: boolean;
   busy?: boolean;
   editing?: boolean;
-  blocker?: Blocker;
+  blocker?: string;
   validate?: () => Promise<void>;
-  validationField?: string;
   save?: (reportSaved: SaveProgress) => Promise<void>;
   discard?: () => void;
 };
 type Register = (id: string, entry: Pending) => () => void;
-type Result = { saved: string[]; error?: string; field?: string };
+type SaveError = { id: string; message: string };
+type Result = { saved: string[]; error?: SaveError };
 
 const SaveContext = createContext<Register | null>(null);
+const SaveErrorContext = createContext<SaveError | undefined>(undefined);
 const warning = "Leave Settings without saving your changes?";
 
 type HistoryNavigationEvent = Event & {
@@ -85,32 +85,18 @@ function useLeaveWarning(enabled: boolean) {
 
 export function useSettingsSave(id: string, entry: Pending) {
   const register = useContext(SaveContext);
+  const error = useContext(SaveErrorContext);
   const latest = useRef(entry);
-  const { label, dirty, busy, editing, validationField } = entry;
-  const message = entry.blocker?.message;
-  const field = entry.blocker?.field;
+  const { label, dirty, busy, editing, blocker } = entry;
 
   useEffect(() => { latest.current = entry; }, [entry]);
   useEffect(() => register?.(id, {
-    label, dirty, busy, editing, validationField,
-    blocker: message && field ? { message, field } : undefined,
+    label, dirty, busy, editing, blocker,
     validate: async () => { await latest.current.validate?.(); },
     save: async (reportSaved) => { await latest.current.save?.(reportSaved); },
     discard: () => latest.current.discard?.(),
-  }), [id, label, dirty, busy, editing, message, field, validationField, register]);
-}
-
-function BlockerLink({ field, children }: { field: string; children: ReactNode }) {
-  return <a href={`#${field}`} className="underline underline-offset-2" onClick={(event) => {
-    const target = document.getElementById(field);
-    if (!target) return;
-    event.preventDefault();
-    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
-    }
-    target.scrollIntoView({ block: "center" });
-    target.focus({ preventScroll: true });
-  }}>{children}</a>;
+  }), [id, label, dirty, busy, editing, blocker, register]);
+  return error?.id === id && dirty ? error.message : undefined;
 }
 
 export default function SettingsSave({ children }: { children: ReactNode }) {
@@ -132,7 +118,8 @@ export default function SettingsSave({ children }: { children: ReactNode }) {
   const pending = Object.entries(entries).filter(([, entry]) => entry.dirty).sort(([a], [b]) => a.localeCompare(b));
   const busy = Object.values(entries).some((entry) => entry.busy || entry.editing);
   const blockers = pending.flatMap(([, { blocker }]) => blocker ? [blocker] : []);
-  const canSave = pending.length > 0 && !busy && blockers.length === 0 && !saving;
+  const blocked = blockers.length > 0 && !saving;
+  const canSave = pending.length > 0 && !busy && !blocked && !saving;
   useLeaveWarning(pending.length > 0 || saving || Object.values(entries).some((entry) => entry.editing));
 
   async function save() {
@@ -141,17 +128,14 @@ export default function SettingsSave({ children }: { children: ReactNode }) {
     setSaving(true);
     const saved = new Set(result?.error ? result.saved : []);
     setResult(undefined);
-    let section = "";
-    let field: string | undefined;
+    let sectionId = "";
     try {
-      for (const [, entry] of pending) {
-        section = entry.label;
-        field = entry.validationField;
+      for (const [id, entry] of pending) {
+        sectionId = id;
         await entry.validate?.();
       }
-      field = undefined;
-      for (const [, entry] of pending) {
-        section = entry.label;
+      for (const [id, entry] of pending) {
+        sectionId = id;
         await entry.save?.((step) => saved.add(`${entry.label} (${step})`));
         for (const label of saved) {
           if (label.startsWith(`${entry.label} (`)) saved.delete(label);
@@ -160,8 +144,8 @@ export default function SettingsSave({ children }: { children: ReactNode }) {
       }
       setResult({ saved: [...saved] });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Try saving again.";
-      setResult({ saved: [...saved], error: `Could not save ${section}. ${message}`, field });
+      const message = err instanceof Error ? err.message : "Could not save changes. Try again.";
+      setResult({ saved: [...saved], error: { id: sectionId, message } });
     } finally {
       saveInProgress.current = false;
       setSaving(false);
@@ -175,33 +159,43 @@ export default function SettingsSave({ children }: { children: ReactNode }) {
 
   return (
     <SaveContext.Provider value={register}>
-      <div className="flex min-h-0 min-w-0 flex-col">
-        <div id="settings-scroll" inert={saving} className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-4 pr-1">
-          <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
-        </div>
-        <footer className="flex max-h-[40dvh] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 overflow-y-auto border-t bg-background px-3 py-3">
-          <div className="min-w-0 flex-1 basis-56 space-y-1 wrap-anywhere text-sm">
-            {result?.saved.length ? <p role="status">Saved {result.saved.join(", ")}.</p> : null}
-            {pending.length > 0 && <p role="status" className="text-muted-foreground">
-              Pending changes in {pending.map(([, entry]) => entry.label).join(", ")}.
-            </p>}
-            {result?.error && <p role="alert" className="text-destructive">
-              {result.field ? <BlockerLink field={result.field}>{result.error}</BlockerLink> : result.error}
-            </p>}
-            {blockers.map(({ field, message }) => <p key={field} role="status" className="text-destructive">
-              <BlockerLink field={field}>{message}</BlockerLink>
-            </p>)}
+      <SaveErrorContext.Provider value={result?.error}>
+        <TooltipProvider delayDuration={150}>
+          <div className="flex min-h-0 min-w-0 flex-col">
+            <div id="settings-scroll" inert={saving} className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-4 pr-1">
+              {children}
+            </div>
+            <footer className="flex max-h-[40dvh] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 overflow-y-auto border-t bg-background px-3 py-3">
+              <div className="min-w-0 flex-1 basis-56 space-y-1 wrap-anywhere text-sm">
+                {result?.saved.length ? <p role="status">Saved {result.saved.join(", ")}.</p> : null}
+                {pending.length > 0 && <p role="status" className="text-muted-foreground">
+                  Pending changes in {pending.map(([, entry]) => entry.label).join(", ")}.
+                </p>}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pending.length > 0 && <Button type="button" variant="outline" disabled={saving || busy} onClick={discard}>
+                  Discard changes
+                </Button>}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button type="button" disabled={!canSave && !blocked} aria-disabled={blocked || undefined}
+                      className="aria-disabled:bg-muted aria-disabled:text-muted-foreground" onClick={() => void save()}>
+                      {saving ? "Saving…" : "Save settings"}
+                    </Button>
+                  </TooltipTrigger>
+                  {blocked && (
+                    <TooltipPortal>
+                      <TooltipContent side="top" align="end" className="max-w-[min(20rem,calc(100vw-2rem))] wrap-anywhere">
+                        {blockers.map((message) => <p key={message}>{message}</p>)}
+                      </TooltipContent>
+                    </TooltipPortal>
+                  )}
+                </Tooltip>
+              </div>
+            </footer>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {pending.length > 0 && <Button type="button" variant="outline" disabled={saving || busy} onClick={discard}>
-              Discard changes
-            </Button>}
-            <Button type="button" disabled={!canSave} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save settings"}
-            </Button>
-          </div>
-        </footer>
-      </div>
+        </TooltipProvider>
+      </SaveErrorContext.Provider>
     </SaveContext.Provider>
   );
 }
