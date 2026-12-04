@@ -314,13 +314,15 @@ def unlink_document(book_id: int, document: str, conn: sqlite3.Connection = Depe
 
 @router.post("/reindex")
 @integration_operation
-def reindex_hashes(conn: sqlite3.Connection = Depends(get_db)):
+def reindex_hashes(book_id: int | None = None, conn: sqlite3.Connection = Depends(get_db)):
     documents = {
         row["document"] for row in conn.execute(
             "SELECT document FROM kosync_documents WHERE book_id IS NULL AND inbox_dismissal IS NOT 'manual'"
         )
     }
     matches = match_documents(conn, documents)
+    if book_id is not None:
+        matches = {document: match for document, match in matches.items() if match.book_id == book_id}
     linked_books = set()
     now = datetime.utcnow().isoformat()
 

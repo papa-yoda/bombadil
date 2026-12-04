@@ -133,10 +133,10 @@ export const bulkAddBooks = (books: BulkBookItem[], reviewAuthors = false) =>
   });
 
 // Search
-export const searchOpenLibrary = (q: string, author?: string) => {
+export const searchOpenLibrary = (q: string, author?: string, signal?: AbortSignal) => {
   const qs = new URLSearchParams({ q });
   if (author) qs.set("author", author);
-  return request<OpenLibraryResult[]>(`/api/search?${qs}`);
+  return request<OpenLibraryResult[]>(`/api/search?${qs}`, { signal });
 };
 
 // Covers
@@ -156,9 +156,9 @@ export const deleteList = (id: number) =>
   request<void>(`/api/lists/${id}`, { method: "DELETE" });
 
 // Calibre
-export const searchCalibreBooks = (q: string) =>
-  request<{ id: number; title: string; author: string; formats: string[] }[]>(
-    `/api/calibre/books?q=${encodeURIComponent(q)}`
+export const searchCalibreBooks = (q: string, signal?: AbortSignal) =>
+  request<{ id: number; title: string; author: string; formats?: string[] }[]>(
+    `/api/calibre/books?q=${encodeURIComponent(q)}`, { signal }
   );
 
 export const uploadEbook = async (bookId: number, file: File): Promise<Book> => {
@@ -220,8 +220,8 @@ export const linkDocument = (document: string, bookId: number) =>
     body: JSON.stringify({ book_id: bookId }),
   });
 
-export const reindexHashes = () =>
-  request<{ status: string; hashes_indexed: number }>("/api/kosync/reindex", {
+export const reindexHashes = (bookId?: number) =>
+  request<{ status: string; hashes_indexed: number }>(`/api/kosync/reindex${bookId === undefined ? "" : `?book_id=${bookId}`}`, {
     method: "POST",
   });
 
@@ -295,8 +295,10 @@ export type ProviderDraft = Omit<AiProvider, "id" | "key_configured" | "verified
   verify?: boolean;
 };
 
-export const saveAiProvider = (draft: ProviderDraft) =>
-  request<AiLookupSettings & { saved_provider_id: number }>("/api/ai/providers", { method: "POST", body: JSON.stringify(draft) });
+export const saveAiProvider = (draft: ProviderDraft, enable: boolean) =>
+  request<AiLookupSettings & { saved_provider_id: number }>("/api/ai/providers", {
+    method: "POST", body: JSON.stringify({ ...draft, enable }),
+  });
 
 export const listAiModels = (draft: ProviderDraft) =>
   request<string[]>("/api/ai/provider-models", { method: "POST", body: JSON.stringify(draft) });
@@ -367,7 +369,7 @@ export interface CalibreImportPreview {
 }
 
 const ebookStoragePath = "/api/integrations/ebook-library";
-export const getEbookStorage = () => request<EbookStorageSettings>(`${ebookStoragePath}/storage`);
+export const getEbookStorage = (signal?: AbortSignal) => request<EbookStorageSettings>(`${ebookStoragePath}/storage`, { signal });
 export const previewCalibreImport = () => request<CalibreImportPreview>(`${ebookStoragePath}/import-preview`);
 export const importCalibreEbook = (bookId: number) =>
   request<{ status: "copied" }>(`${ebookStoragePath}/import/${bookId}`, { method: "POST" });

@@ -48,9 +48,7 @@ export default function BookCard({ book, featured, queuePosition, onClick }: Pro
             <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted-foreground">{book.author}</p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
-            {(book.status === "Reading" || book.status === "Paused") && (
-              <BookProgress book={book} edge showUnknown={book.status === "Reading"} />
-            )}
+            <BookProgress book={book} edge />
             {book.status === "Up Next" && (
               queuePosition !== undefined
                 ? <span className="text-xs tabular-nums text-muted-foreground lg:sr-only">Queue position {queuePosition}</span>

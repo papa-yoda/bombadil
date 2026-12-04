@@ -78,7 +78,7 @@ export default function BookHighlights({ bookId, title, author }: {
   return (
     <section className="space-y-3 border-t pt-5" aria-label="Highlights">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">Highlights</h3>
+        <h3 className="font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight">Highlights {highlights && <span className="font-sans text-sm font-normal text-muted-foreground">{highlights.length}</span>}</h3>
         <div className="flex flex-wrap gap-1">
           <Button type="button" size="sm" variant="outline" disabled={busy || draft != null} onClick={() => setDraft(EMPTY_QUOTE)}>
             Add quote
@@ -100,7 +100,6 @@ export default function BookHighlights({ bookId, title, author }: {
       )}
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {highlights?.length === 0 && !draft && <p className="text-sm text-muted-foreground">No highlights yet.</p>}
       {highlights?.map((item) => {
         const location = highlightLocation(item, bookLabels);
         const sourceUrl = item.source_url && /^https?:\/\//i.test(item.source_url) ? item.source_url : null;

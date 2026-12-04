@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AiProviders from "@/components/AiProviders";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getAiLookupSettings, removeAiProvider, saveAiLookupSettings, saveAiProvider, type ProviderDraft } from "@/lib/api";
-import type { AiCapabilities, AiLookupSettings, AiProvider } from "@/lib/types";
+import type { AiLookupSettings } from "@/lib/types";
 import FeatureCard from "../_components/FeatureCard";
 import SettingsAccordion from "../_components/SettingsAccordion";
 import { useSettingsSave } from "../_components/SettingsSave";
@@ -30,11 +30,9 @@ function preferences(settings: AiLookupSettings) {
 export default function AiSettings() {
   const [settings, setSettings] = useState<AiLookupSettings | null>(null);
   const [savedPreferences, setSavedPreferences] = useState<ReturnType<typeof preferences> | null>(null);
-  const [updates, setUpdates] = useState<Record<number, { draft: ProviderDraft; provider: AiProvider }>>({});
   const [removals, setRemovals] = useState<number[]>([]);
   const [providerBusy, setProviderBusy] = useState(false);
   const [error, setError] = useState("");
-  const nextId = useRef(-1);
 
   useEffect(() => {
     getAiLookupSettings().then((result) => {
@@ -44,42 +42,17 @@ export default function AiSettings() {
   }, []);
 
   const preferenceChanges = settings !== null && JSON.stringify(preferences(settings)) !== JSON.stringify(savedPreferences);
-  const providers = [
-    ...(settings?.providers ?? []).filter(({ id }) => !removals.includes(id)).map((provider) => updates[provider.id]?.provider ?? provider),
-    ...Object.values(updates).filter(({ provider }) => provider.id < 0).map(({ provider }) => provider),
-  ];
+  const providers = (settings?.providers ?? []).filter(({ id }) => !removals.includes(id));
   const providerError = settings?.enabled && providers.length === 0
     ? "Add a model provider to enable AI Integration." : undefined;
   const saveError = useSettingsSave("10-ai", {
-    label: "AI Integration", dirty: preferenceChanges || Object.keys(updates).length > 0 || removals.length > 0,
+    label: "AI Integration", dirty: preferenceChanges || removals.length > 0,
     busy: providerBusy,
     blocker: providerError,
     save: async (reportSaved) => {
       if (!settings) return;
       let next = settings;
-      let baseline = savedPreferences;
-      for (const { draft, provider } of Object.values(updates)) {
-        const result = await saveAiProvider({ ...draft, id: provider.id > 0 ? provider.id : undefined });
-        const id = result.saved_provider_id ?? (provider.id > 0 ? provider.id : null);
-        if (id === null) throw new Error("Could not identify the new model provider.");
-        baseline = preferences(result);
-        setSavedPreferences(baseline);
-        next = {
-          ...next,
-          providers: result.providers,
-          active_provider_id: next.active_provider_id === provider.id ? id : next.active_provider_id,
-          lookup_provider_id: next.lookup_provider_id === provider.id ? id : next.lookup_provider_id,
-          similar_provider_id: next.similar_provider_id === provider.id ? id : next.similar_provider_id,
-        };
-        setSettings(next);
-        setUpdates((current) => {
-          const remaining = { ...current };
-          delete remaining[provider.id];
-          return remaining;
-        });
-        reportSaved(`provider ${provider.name}`);
-      }
-      if (JSON.stringify(preferences(next)) !== JSON.stringify(baseline)) {
+      if (preferenceChanges) {
         next = await saveAiLookupSettings(preferences(next));
         setSettings(next);
         setSavedPreferences(preferences(next));
@@ -96,7 +69,6 @@ export default function AiSettings() {
     },
     discard: () => {
       if (savedPreferences) setSettings((current) => current && { ...current, ...savedPreferences });
-      setUpdates({});
       setRemovals([]);
     },
   });
@@ -115,34 +87,26 @@ export default function AiSettings() {
     setSettings((current) => current && { ...current, ...changes });
   }
 
-  function stage(draft: ProviderDraft, capabilities: AiCapabilities | null, hasKey: boolean, enable: boolean) {
-    const id = draft.id ?? nextId.current--;
-    const { name, protocol, base_url, model, thinking_level, search_mode, max_output_tokens } = draft;
-    if (enable) change({ enabled: true, active_provider_id: id });
-    else if (settings?.active_provider_id == null) change({ active_provider_id: id });
-    setUpdates((current) => ({
-      ...current,
-      [id]: {
-        draft: { ...draft, id },
-        provider: {
-          id, name: name.trim(), protocol, base_url: base_url.trim().replace(/\/+$/, ""), model: model.trim(),
-          thinking_level, search_mode, max_output_tokens,
-          key_configured: hasKey,
-          verified: draft.verify === true,
-          capabilities: capabilities ?? { thinking_levels: [], provider_search: false, max_output_tokens: null },
-        },
-      },
-    }));
+  async function saveProvider(draft: ProviderDraft, enable: boolean) {
+    const result = await saveAiProvider(draft, enable);
+    const saved = preferences(result);
+    setSavedPreferences(saved);
+    setSettings((current) => {
+      if (!current || !savedPreferences) return result;
+      const local = preferences(current);
+      // Keep pending edits to settings that the provider save does not change.
+      const pending = Object.fromEntries(
+        (Object.keys(local) as (keyof typeof local)[])
+          .filter((key) => local[key] !== savedPreferences[key] && !(enable && (key === "enabled" || key === "active_provider_id")))
+          .map((key) => [key, local[key]]),
+      );
+      return { ...result, ...pending };
+    });
   }
 
   function remove(id: number) {
     if (settings?.enabled && providers.length === 1) return;
-    if (id > 0) setRemovals((current) => [...current, id]);
-    setUpdates((current) => {
-      const remaining = { ...current };
-      delete remaining[id];
-      return remaining;
-    });
+    setRemovals((current) => [...current, id]);
     if (settings) change({
       active_provider_id: settings.active_provider_id === id ? providers.find((provider) => provider.id !== id)?.id ?? null : settings.active_provider_id,
       lookup_provider_id: settings.lookup_provider_id === id ? null : settings.lookup_provider_id,
@@ -156,12 +120,10 @@ export default function AiSettings() {
       enabled={settings.enabled}
       onBusyChange={setProviderBusy}
       providers={providers}
-      savedProviders={settings.providers}
-      updates={updates}
       activeId={settings.active_provider_id}
       ollamaUrl={settings.default_ollama_url}
       onDefault={(id) => change({ active_provider_id: id })}
-      onApply={stage}
+      onSave={saveProvider}
       onRemove={remove}
     />
   );

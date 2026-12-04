@@ -6,6 +6,7 @@ import { AiLookupCandidate, AuthorMatch, Book } from "@/lib/types";
 import { Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import BookCover from "./BookCover";
+import BombadilLoading from "./BombadilLoading";
 import AuthorMatchReview from "./AuthorMatchReview";
 
 type ImportStatus = "adding" | "added" | "in library";
@@ -73,9 +74,10 @@ export default function SimilarBooks({ bookId, onImported }: {
           onClick={find} disabled={searching || Object.values(imports).includes("adding")}
         >
           <Sparkles aria-hidden="true" />
-          {searching ? "Looking up…" : results ? "Refresh suggestions" : "Find similar books"}
+          {results ? "Refresh suggestions" : "Find similar books"}
         </Button>
       </div>
+      {searching && <BombadilLoading label="Looking for similar books…" />}
       {searchError && <p role="alert" className="text-sm text-destructive">{searchError}</p>}
       {!searching && results?.length === 0 && <p className="text-sm text-muted-foreground">No similar books found.</p>}
       {results?.map((candidate) => {

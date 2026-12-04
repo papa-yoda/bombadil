@@ -1,7 +1,6 @@
 "use client";
 
 import { applyBookChange, publishBookChange, useBookChanges } from "@/lib/bookChanges";
-import AddBookModal from "@/components/AddBookModal";
 import BookCover from "@/components/BookCover";
 import BookProgress from "@/components/BookProgress";
 import BookModal from "@/components/BookModal";
@@ -124,7 +123,7 @@ function BookRow({ book, queueState, onClick, onQueue }: {
           <p className="mt-1 empty:hidden text-xs tabular-nums text-muted-foreground">
             {[book.year_published, book.pages ? `${book.pages.toLocaleString()} pp` : null, book.format].filter(Boolean).join(" · ")}
           </p>
-          <BookProgress book={book} />
+          <BookProgress book={book} showEmptyTrack />
         </div>
       </div>
       <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 gap-1.5 px-2 aria-disabled:opacity-60"
@@ -192,7 +191,6 @@ export default function BacklogPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
-  const [addOpen, setAddOpen] = useState(false);
   const [queueStates, setQueueStates] = useState<Partial<Record<number, QueueState>>>({});
   const [announcement, setAnnouncement] = useState("");
   const pendingQueue = useRef(new Set<number>());
@@ -217,7 +215,13 @@ export default function BacklogPage() {
   const [groupBy, setGroupBy] = useState<GroupBy>("list");
   const [sortBy, setSortBy] = useState<SortBy>("title");
 
-  useBookChanges((change) => setBooks((current) => applyBookChange(current, change, "TBR")));
+  useBookChanges(change => {
+    setBooks(current => applyBookChange(current, change, "TBR"));
+    if ("book" in change && change.added) {
+      setAnnouncement(`${change.book.title} added to ${change.book.status === "TBR" ? "Backlog" : change.book.status}.`);
+      if (change.book.lists.length) void getLists().then(setLists).catch(() => {});
+    }
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -498,7 +502,7 @@ export default function BacklogPage() {
             {hasConstraints ? (
               <Button variant="outline" size="sm" onClick={clearResults}>{activeFilterCount ? "Clear filters" : "Clear search"}</Button>
             ) : (
-              <Button ref={addButton} onClick={() => setAddOpen(true)}>Add a book</Button>
+              <Button ref={addButton} onClick={() => window.dispatchEvent(new Event("find-or-add-book"))}>Add your first book</Button>
             )}
           </div>
         ) : (
@@ -510,17 +514,6 @@ export default function BacklogPage() {
         )}
       </div>
 
-      {addOpen && (
-        <AddBookModal
-          onClose={() => setAddOpen(false)}
-          restoreFocus={() => (addButton.current ?? searchInput.current)?.focus({ preventScroll: true })}
-          onAdded={(book) => {
-            publishBookChange({ book });
-            setAnnouncement(`${book.title} added to ${book.status === "TBR" ? "Backlog" : book.status}.`);
-            if (book.lists.length > 0) void getLists().then(setLists).catch(() => {});
-          }}
-        />
-      )}
 
       {selectedBook && (
         <BookModal

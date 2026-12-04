@@ -280,29 +280,16 @@ components:
 
 # Bombadil design system
 
-## Overview
-Reading Trail: soft paper, charcoal-brown, and restrained brass. The user explicitly rejected green dominance. Green belongs only to the small book-and-trail mark and meaningful success or chart states.
-
-## Colors
-Use the normative light/dark tokens above. Paper navigation and work surfaces replace the forest rail. Charcoal-brown carries primary actions and selected navigation. Dark mode uses warm charcoal and muted stone. Gold identifies progress and ratings. Keep status colors semantic rather than decorative.
-
-## Typography
-Locally bundled Literata supplies the wordmark, headings, book titles, and quotations. Inter supplies controls and body text. Retain existing type sizes: Home 36–44px, route headings 24–30px, section headings 20–30px, body 14–16px. Preserve font licenses.
-
-## Layout
-Preserve the 224px sidebar, existing navigation, search header, board column stacks, and responsive breakpoints. No workflow or layout overhaul.
-
-## Elevation & Depth
-Use tonal surfaces and borders. Reserve shadows for floating dialogs, sheets, search results, and notifications.
-
-## Shapes
-Controls use 6px corners; cards use 12–16px corners. The geometric Reading Trail mark depicts the open book, winding negative-space path, and guiding star.
-
-## Components
-Buttons use charcoal-brown/stone primary pairs; inputs use card surfaces and visible warm borders. Cover placeholders use bookcloth beige/brown. Charts use distinct semantic series. Keep keyboard focus, disabled states, and theme preferences. The book-added toast is the single authored motion moment; reduced motion disables its animation.
-
-## Do's and Don'ts
-- Do keep the interface predominantly warm and neutral in both themes.
-- Do use green sparingly for the brand mark or a meaningful state.
+<!-- impeccable:design-map -->
+Name: Bombadil — Reading Trail
+Colors: light-background hsl(42.9 30.4% 95.5%), light-foreground hsl(34.3 9.3% 14.7%), light-card hsl(40.0 50.0% 97.6%), light-card-foreground hsl(34.3 9.3% 14.7%), light-popover hsl(40.0 50.0% 97.6%) (+99 more in the frontmatter)
+Fonts: Literata (display, display-desktop, headline, route-title, title, book-title, brand); Inter (body, control, label)
+Spacing: 0.5 0.125rem, 1 0.25rem, 1.5 0.375rem, 2 0.5rem, 2.5 0.625rem, 3 0.75rem, 4 1rem, 5 1.25rem, 6 1.5rem, 8 2rem
+Radius: sm 0.25rem, md 0.375rem, lg 0.75rem, xl 1rem, full 9999px
+Don't:
 - Don't reintroduce green navigation fields, green page grounds, green typography, or green cover blocks.
 - Don't change the established layout or invent reading data.
+Do:
+- Do keep the interface predominantly warm and neutral in both themes.
+- Do use green sparingly for the brand mark or a meaningful state.
+Full: .impeccable/design-full.md (read a section when you need its detail)

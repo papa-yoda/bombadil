@@ -1,0 +1,65 @@
+<style>
+#findbook {color-scheme:light dark;padding:clamp(8px,4vw,28px);color:light-dark(#322f2a,#f1ebe2);font:15px Inter,system-ui,sans-serif}
+#findbook article {max-width:560px;margin:auto;padding:18px;background:light-dark(#fbf9f5,#292723);border-radius:12px;border:1px solid light-dark(#cec8bf,#575149)}
+#findbook input {box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid #92887c;border-radius:7px;padding:12px}
+#findbook button {width:100%;display:block;text-align:left;background:transparent;color:inherit;border:0;border-radius:6px;padding:12px;min-height:44px;cursor:pointer;font:inherit}
+#findbook button:hover,#findbook button:focus-visible {background:light-dark(#ece8df,#403c35)}
+#findbook .name,#findbook h3 {font:500 21px Literata,Georgia,serif}
+#findbook small,#findbook label {display:block;font-size:13px;margin:5px 0}
+#findbook hr {border:0;border-top:1px solid #92887c66;margin:9px 0}
+#findbook .commit {width:auto;margin:12px 0 0 auto;background:light-dark(#453d34,#ede6da);color:light-dark(white,#26221e)}
+#findbook [hidden]{display:none}
+</style>
+<div id="findbook" class="viz-dotted-background"><article aria-label="Find or add a book">
+<section id="fb-search"><label for="fb-q">Find or add a book</label><input id="fb-q" value="Dune" placeholder="Title, author, ISBN or link">
+<div id="fb-rows"></div><hr><button id="fb-all">Search all sources</button><button id="fb-ai">Ask Bombadil</button><button id="fb-manual">Add manually</button></section>
+<section id="fb-review" hidden><button id="fb-back">Back to results</button><h3 id="fb-heading">Review book</h3><form><label for="fb-title">Title</label><input required id="fb-title"><label for="fb-author">Author</label><input id="fb-author"><p id="fb-file" hidden><label><input type="checkbox" style="width:auto"> Import the Calibre ebook</label></p><button class="commit">Add to backlog</button></form></section>
+<small id="fb-status" role="status"></small></article></div>
+<script>
+(()=>{
+const root=document.getElementById('findbook');
+const el=id=>root.querySelector('#fb-'+id);
+const library=new Map([['Dune','Frank Herbert']]);
+const catalog=['Dune','Dune Messiah','Children of Dune'];
+let mode='quick',ready=false,timer,chosen='';
+const q=el('q'),status=el('status'),form=root.querySelector('form');
+function review(title,author,owned=false){
+ chosen=title;el('search').hidden=true;el('review').hidden=false;
+ el('title').value=title;el('author').value=author;
+ el('heading').textContent=owned?'In your library':mode==='ai'&&author?'Review AI suggestion':'Review book';
+ form.querySelector('button').hidden=owned;el('title').readOnly=owned;el('author').readOnly=owned;
+ el('file').hidden=!(ready&&title==='Dune Messiah'&&!owned);
+ el('file').querySelector('input').checked=false;updateAction();status.textContent='';el('title').focus();
+}
+function updateAction(){form.querySelector('button').textContent=el('file').querySelector('input').checked?'Queue Calibre import':'Add to backlog'}
+el('file').onchange=updateAction;
+function results(){
+ const term=q.value.trim().toLowerCase();
+ const titles=new Set([...library.keys(),...(mode==='quick'?[]:catalog)]);
+ const rows=el('rows');rows.replaceChildren();
+ for(const t of titles){
+ const author=library.get(t)||'Frank Herbert';
+ if(!term||!(t+' '+author).toLowerCase().includes(term)) continue;
+ const b=document.createElement('button'),name=document.createElement('span'),meta=document.createElement('small');
+ name.className='name';name.textContent=t;meta.textContent=author+' · '+(library.has(t)?'In your library':mode==='ai'?'AI suggestion':ready&&t==='Dune Messiah'?'Calibre ebook available':'Book catalog');b.dataset.title=t;b.append(name,meta);b.onclick=()=>review(t,author,library.has(t));rows.append(b);
+ }
+ el('all').hidden=mode==='all'||!term;el('ai').hidden=mode==='ai'||!term;
+ status.textContent=term&&!rows.children.length?(mode==='quick'?'No match in your library.':'No matching titles in this sample.'):'';
+}
+function search(next){
+ clearTimeout(timer);mode=next;ready=false;results();
+ if(next==='all'){status.textContent='Checking Calibre…';timer=setTimeout(()=>{
+ ready=true;const match=[...el('rows').children].find(b=>b.dataset.title==='Dune Messiah');
+ if(match&&!library.has('Dune Messiah'))match.querySelector('small').textContent='Frank Herbert · Calibre ebook available';
+ if(el('review').hidden)status.textContent=el('rows').children.length?'Search complete.':'No matching titles in this sample.';
+ else if(chosen==='Dune Messiah'&&!library.has(chosen)){el('file').hidden=false;status.textContent='Calibre ebook available.'}
+ },1800)}
+}
+q.oninput=()=>search('quick');q.onkeydown=e=>{if(e.key==='Enter'){const first=el('rows').querySelector('button');if(first)first.click();else if(q.value.trim())search('all')}if(e.key==='ArrowDown'){e.preventDefault();root.querySelector('#fb-search button:not([hidden])')?.focus()}};
+el('all').onclick=()=>search('all');el('ai').onclick=()=>search('ai');el('manual').onclick=()=>review(q.value.trim(),'');
+function back(){el('review').hidden=true;el('search').hidden=false;results();q.focus()}
+el('back').onclick=back;root.onkeydown=e=>{if(e.key==='Escape'&&!el('review').hidden)back()};
+form.onsubmit=e=>{e.preventDefault();const importing=el('file').querySelector('input').checked,t=el('title').value.trim();if(!t)return;if(!importing)library.set(t,el('author').value);back();status.textContent=importing?'Calibre import queued.':t+' added to backlog.'};
+results();
+})();
+</script>

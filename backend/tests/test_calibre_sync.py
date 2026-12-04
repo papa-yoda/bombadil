@@ -44,6 +44,23 @@ class CalibreSyncTest(unittest.TestCase):
     def titles(self):
         return [r[0] for r in self.conn.execute("SELECT title FROM books ORDER BY title")]
 
+    def test_catalog_search_ranks_metadata_matches_and_returns_formats(self):
+        self.add(1, "PDF")
+        self.file(1, "EPUB")
+        self.add(2)
+        self.add(3, "MOBI")
+        self.remote.executemany("UPDATE books SET title=?,author_sort=? WHERE id=?", [
+            ("Dune", "Herbert, Fránk", 1),
+            ("Dune Companion", "Herbert, Frank", 2),
+            ("Unrelated Book", "Another Author", 3),
+        ])
+        self.remote.commit()
+
+        rows = sync.calibre.search_calibre_books("dune frank herbert")
+        self.assertEqual([(row["id"], row["formats"]) for row in rows], [(1, ["EPUB", "PDF"]), (2, [])])
+        self.assertEqual(sync.calibre.search_calibre_books("that one book where there are seven people fighting"), [])
+        self.assertEqual(len(sync.calibre.search_calibre_books("")), 3)
+
     def test_boundaries_recovery_and_manual(self):
         self.add(1,"PDF")
         sync.monitor(self.conn,str(self.folder),True)

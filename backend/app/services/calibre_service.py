@@ -14,6 +14,7 @@ import zipfile
 
 import httpx
 
+from app.services.catalog_matching import catalog_match_rank, search_text
 from app.services.integrations import active_folder
 
 logger = logging.getLogger(__name__)
@@ -108,23 +109,30 @@ def search_calibre_books(query: str) -> list[dict]:
     """Search Calibre library by title or author."""
     if not calibre_available():
         return []
-    conn = _get_calibre_conn()
-    try:
+    normalized_query = search_text(query)
+    if query.strip() and not normalized_query:
+        return []
+    with closing(_get_calibre_conn()) as conn:
+        conn.create_function(
+            "catalog_rank",
+            2,
+            lambda title, author: catalog_match_rank(normalized_query, title or "", (author or "",)),
+            deterministic=True,
+        )
         rows = conn.execute(
             """
             SELECT b.id, b.title, b.author_sort as author, b.path,
-                   b.has_cover, r.rating
+                   b.has_cover, r.rating,
+                   (SELECT group_concat(format, ',') FROM data WHERE book = b.id) AS formats
             FROM books b
             LEFT JOIN books_ratings_link brl ON b.id = brl.book
             LEFT JOIN ratings r ON brl.rating = r.id
-            WHERE b.title LIKE ? OR b.author_sort LIKE ?
-            ORDER BY b.title COLLATE NOCASE
+            WHERE ? = '' OR catalog_rank(b.title, b.author_sort) > 0
+            ORDER BY catalog_rank(b.title, b.author_sort) DESC, b.title COLLATE NOCASE, b.id
             """,
-            (f"%{query}%", f"%{query}%"),
+            (normalized_query,),
         ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
+        return [{**row, "formats": sorted(set(row["formats"].split(","))) if row["formats"] else []} for row in rows]
 
 
 def get_calibre_book(calibre_id: int) -> dict | None:
