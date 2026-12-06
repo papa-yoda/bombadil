@@ -63,6 +63,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncAction, setSyncAction] = useState<string | null>(null);
+  const [matchFeedback, setMatchFeedback] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const syncButtonRef = useRef<HTMLButtonElement>(null);
@@ -156,6 +157,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const runSync = async (pending: string, failure: string, action: () => Promise<void>) => {
     setSyncAction(pending);
     setSyncError(null);
+    setMatchFeedback(null);
     try {
       await action();
     } catch (err) {
@@ -170,6 +172,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     setUnlinkedDocs(null);
     await reindexHashes(book.id);
     const docs = await refreshSync();
+    if (docs.length && linkedDocs?.length) {
+      const added = docs.filter((doc) => !linkedDocs.some((linked) => linked.document === doc.document)).length;
+      setMatchFeedback(added ? `Linked ${added} new ${added === 1 ? "document" : "documents"}.` : "No new matches.");
+    }
     if (!docs.length) {
       const candidates = await getUnlinkedDocuments();
       setUnlinkedDocs(candidates);
@@ -610,6 +616,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         </li>
                       ))}
                     </ul>
+                    <Button type="button" variant="outline" size="sm" disabled={syncBusy} onClick={matchSync}>
+                      Find new matches
+                    </Button>
+                    <p role="status" className="text-muted-foreground">{matchFeedback}</p>
                   </section>
                 )}
                 <span role="status" className="sr-only">{syncBusy ? syncAction : unlinkedDocs !== null && !synced ? "No automatic KOReader match." : ""}</span>

@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from app import database
 from app.services import calibre_sync as sync
 from app.routers.calibre import queue_import
+from app.routers.kosync import reindex_hashes
 
 
 class CalibreSyncTest(unittest.TestCase):
@@ -60,6 +62,23 @@ class CalibreSyncTest(unittest.TestCase):
         self.assertEqual([(row["id"], row["formats"]) for row in rows], [(1, ["EPUB", "PDF"]), (2, [])])
         self.assertEqual(sync.calibre.search_calibre_books("that one book where there are seven people fighting"), [])
         self.assertEqual(len(sync.calibre.search_calibre_books("")), 3)
+
+    def test_reindex_matches_uploaded_and_calibre_files_for_already_linked_book(self):
+        self.add(1, "PDF")
+        book = self.conn.execute("INSERT INTO books(title, calibre_id) VALUES ('Book', 1)").lastrowid
+        self.conn.execute("INSERT INTO ebook_storage_settings(id, backend) VALUES (1, 'builtin')")
+        sync.save(self.conn, book, "pdf", "original.pdf", BytesIO(b"uploaded bytes"))
+        existing = hashlib.md5(b"fixture").hexdigest()
+        new_documents = [hashlib.md5(value).hexdigest()
+                         for value in (b"original.pdf", b"1.pdf", b"uploaded bytes")]
+        self.conn.execute("INSERT INTO kosync_documents(document, book_id) VALUES (?,?)", (existing, book))
+        self.conn.executemany("INSERT INTO kosync_documents(document) VALUES (?)",
+                              [(document,) for document in new_documents])
+        self.conn.commit()
+
+        self.assertEqual(reindex_hashes(book, self.conn)["hashes_indexed"], len(new_documents))
+        linked = dict(self.conn.execute("SELECT document, book_id FROM kosync_documents"))
+        self.assertEqual(linked, dict.fromkeys([existing, *new_documents], book))
 
     def test_boundaries_recovery_and_manual(self):
         self.add(1,"PDF")

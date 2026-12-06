@@ -10,7 +10,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import zipfile
 
 import httpx
 
@@ -255,7 +254,6 @@ def add_book_to_calibre(file_path: Path, metadata: dict) -> int:
 
     # Set metadata
     _set_metadata(calibre_id, metadata)
-    _rebuild_epub_toc(calibre_id)
     _fix_ownership(calibre_id)
 
     return calibre_id
@@ -298,82 +296,8 @@ def _set_metadata(calibre_id: int, metadata: dict) -> None:
         _set_cover_from_url(calibre_id, cover_url)
 
 
-def _epub_has_toc(epub_path: Path) -> bool:
-    """Check if an EPUB file already contains a table of contents (NCX or Nav)."""
-    try:
-        with zipfile.ZipFile(epub_path, "r") as zf:
-            names = zf.namelist()
-            # EPUB2: check for NCX file with navPoint entries
-            for name in names:
-                if name.lower().endswith(".ncx"):
-                    ncx_data = zf.read(name)
-                    if b"<navPoint" in ncx_data:
-                        return True
-            # EPUB3: check for nav document with toc entries
-            for name in names:
-                if name.lower().endswith((".xhtml", ".html", ".htm")):
-                    data = zf.read(name)
-                    # Look for <nav epub:type="toc"> which indicates EPUB3 nav
-                    if b'epub:type="toc"' in data or b"epub:type='toc'" in data:
-                        return True
-    except Exception:
-        logger.debug("Could not inspect EPUB TOC for %s", epub_path, exc_info=True)
-    return False
-
-
-def _rebuild_epub_toc(calibre_id: int) -> None:
-    """Regenerate the EPUB's table of contents from document headings, only if no TOC exists."""
-    epub_path = get_book_file_path(calibre_id, "EPUB")
-    if not epub_path or not epub_path.exists():
-        logger.debug("No EPUB file for calibre book %d, skipping TOC rebuild", calibre_id)
-        return
-    if _epub_has_toc(epub_path):
-        logger.info("EPUB for calibre book %d already has a TOC, skipping rebuild", calibre_id)
-        return
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as tmp:
-            tmp_path = tmp.name
-        result = _run_calibre_command(
-            "ebook-convert",
-            str(epub_path), tmp_path,
-            "--use-auto-toc",
-            "--level1-toc=//h:h1",
-            "--level2-toc=//h:h2",
-            "--level3-toc=//h:h3",
-            "--no-default-epub-cover",
-            timeout=300,
-        )
-        if result.returncode != 0:
-            logger.warning("TOC rebuild failed for book %d: %s", calibre_id, result.stderr)
-        else:
-            shutil.move(tmp_path, epub_path)
-            logger.info("Rebuilt EPUB TOC for calibre book %d", calibre_id)
-    except Exception:
-        logger.warning("Failed to rebuild EPUB TOC for calibre book %d", calibre_id, exc_info=True)
-    finally:
-        Path(tmp_path).unlink(missing_ok=True)
-
-
-def _embed_cover_in_epub(calibre_id: int, cover_path: str) -> None:
-    """Embed a cover image into the book's EPUB file using ebook-polish."""
-    epub_path = get_book_file_path(calibre_id, "EPUB")
-    if not epub_path or not epub_path.exists():
-        logger.debug("No EPUB file for calibre book %d, skipping cover embed", calibre_id)
-        return
-    try:
-        result = _run_calibre_command(
-            "ebook-polish", "--cover", cover_path, str(epub_path), str(epub_path), timeout=120,
-        )
-        if result.returncode != 0:
-            logger.warning("ebook-polish cover embed failed for book %d: %s", calibre_id, result.stderr)
-        else:
-            logger.info("Embedded cover into EPUB for calibre book %d", calibre_id)
-    except Exception:
-        logger.warning("Failed to embed cover in EPUB for calibre book %d", calibre_id, exc_info=True)
-
-
 def _set_cover_from_url(calibre_id: int, url: str) -> None:
-    """Download a cover image, set it on a Calibre book, and embed into EPUB."""
+    """Set the Calibre library cover while preserving the ebook bytes."""
     try:
         resp = httpx.get(url, timeout=30, follow_redirects=True)
         resp.raise_for_status()
@@ -382,7 +306,6 @@ def _set_cover_from_url(calibre_id: int, url: str) -> None:
             tmp_path = tmp.name
         try:
             _run_calibredb("set_metadata", str(calibre_id), "--field", f"cover:{tmp_path}")
-            _embed_cover_in_epub(calibre_id, tmp_path)
             _fix_ownership(calibre_id)
         finally:
             Path(tmp_path).unlink(missing_ok=True)
