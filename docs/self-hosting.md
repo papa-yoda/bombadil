@@ -16,7 +16,7 @@ The web app has no user login. Keep it on localhost or a trusted private network
 
 ## Back up and restore
 
-Stop both services before copying the data. The backup contains `reading_tracker.db` and any uploaded EPUBs under `ebooks/`. Back up an external Calibre library separately. Keep backups private because they can contain reading data and integration credentials.
+Stop both services before copying the data. The backup contains `reading_tracker.db` and any uploaded EPUBs under `ebooks/`. Keep backups private because they can contain reading data and integration credentials.
 
 ```sh
 backup_dir="reading-tracker-backup-$(date +%Y%m%d-%H%M%S)"

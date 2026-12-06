@@ -5,57 +5,30 @@ import logging
 import os
 import sqlite3
 import tempfile
-from contextlib import closing
 from pathlib import Path
 from typing import BinaryIO, Literal
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from app import database
-from app.services.integrations import get_settings
 from app.services.koreader import enqueue_after_upload
 
-StorageBackend = Literal["builtin", "calibre"]
+StorageBackend = Literal["builtin"]
 CHUNK_SIZE = 1024 * 1024
+EBOOK_MEDIA_TYPES = {
+    "epub": "application/epub+zip",
+    "pdf": "application/pdf",
+    "mobi": "application/x-mobipocket-ebook",
+    "azw3": "application/vnd.amazon.ebook",
+    "cbz": "application/vnd.comicbook+zip",
+    "cbr": "application/vnd.comicbook-rar",
+    "fb2": "application/x-fictionbook+xml",
+}
 logger = logging.getLogger(__name__)
 
 
 def storage_backend(conn: sqlite3.Connection) -> StorageBackend:
-    row = conn.execute("SELECT backend FROM ebook_storage_settings WHERE id = 1").fetchone()
-    if row:
-        return row[0]
-    calibre = get_settings("ebook-library", conn)
-    if calibre.enabled and calibre.effective_folder:
-        if (Path(calibre.effective_folder) / "metadata.db").is_file() or conn.execute(
-            "SELECT 1 FROM books WHERE calibre_id IS NOT NULL LIMIT 1",
-        ).fetchone():
-            return "calibre"
     return "builtin"
-
-
-def change_storage(conn: sqlite3.Connection, backend: StorageBackend) -> None:
-    conn.execute(
-        """INSERT INTO ebook_storage_settings (id, backend) VALUES (1, ?)
-           ON CONFLICT(id) DO UPDATE SET backend = excluded.backend""",
-        (backend,),
-    )
-    conn.commit()
-
-
-def initialize_storage() -> None:
-    with closing(sqlite3.connect(database.DB_PATH)) as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO ebook_storage_settings (id, backend) VALUES (1, ?)",
-            (storage_backend(conn),),
-        )
-        settings = get_settings("ebook-library", conn)
-        if settings.enabled:
-            conn.execute("INSERT OR IGNORE INTO integration_settings(integration,enabled,folder) VALUES ('ebook-library',1,?)", (settings.folder,))
-        if storage_backend(conn) == "calibre" and settings.effective_folder:
-            conn.execute("""INSERT OR IGNORE INTO calibre_entries(library,remote_id,state,book_id)
-                            SELECT ?,calibre_id,'legacy',id FROM books WHERE calibre_id IS NOT NULL""", (settings.effective_folder,))
-            conn.execute("UPDATE ebook_storage_settings SET backend='builtin' WHERE id=1")
-        conn.commit()
 
 
 def storage_directory() -> Path:

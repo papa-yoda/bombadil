@@ -5,12 +5,12 @@ import { progressPercentage } from "@/lib/readingProgress";
 import { useInbox } from "@/components/layout/InboxStatus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { retryCalibreIssues, type CalibreRetry, addSyncItem, getBooks, getInbox, KoSyncDocument, linkDocument, reindexHashes, setSyncDismissal, updateBookStatus } from "@/lib/api";
+import { addSyncItem, getBooks, getInbox, KoSyncDocument, linkDocument, reindexHashes, setSyncDismissal, updateBookStatus } from "@/lib/api";
 import { Book } from "@/lib/types";
 import { useCallback, useEffect, useState } from "react";
 
 export default function InboxPage() {
-  const { documents, calibre, refresh: refreshInbox, markRead } = useInbox();
+  const { documents, refresh: refreshInbox, markRead } = useInbox();
   const [dismissed, setDismissed] = useState<KoSyncDocument[]>([]);
   const [showDismissed, setShowDismissed] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
@@ -33,23 +33,6 @@ export default function InboxPage() {
   useEffect(() => {
     if (documents && !showDismissed && document.visibilityState === "visible") markRead(documents);
   }, [documents, markRead, showDismissed]);
-
-  const [retrying, setRetrying] = useState(false);
-  const [retryNotice, setRetryNotice] = useState("");
-  async function retryCalibre(target: CalibreRetry) {
-    setRetrying(true);
-    setError(null);
-    setRetryNotice("");
-    try {
-      const result = await retryCalibreIssues(target);
-      setRetryNotice(result.queued ? "Calibre retry queued." : "This sync no longer needs a retry.");
-      await refreshInbox();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not retry Calibre sync.");
-    } finally {
-      setRetrying(false);
-    }
-  }
 
   const visible = showDismissed ? dismissed : documents;
 
@@ -87,25 +70,7 @@ export default function InboxPage() {
         </header>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {documents === null && !error && <p role="status" className="text-sm text-muted-foreground">Loading syncs…</p>}
-        {!showDismissed && retryNotice && <p role="status" className="text-sm text-muted-foreground">{retryNotice}</p>}
-        {!showDismissed && calibre.length > 0 && (
-          <section aria-labelledby="calibre-inbox-heading" className="space-y-2">
-            <h2 id="calibre-inbox-heading" className="text-sm font-semibold">Calibre sync failures</h2>
-            <ul className="divide-y rounded-lg border">
-              {calibre.map(issue => (
-                <li key={issue.key} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
-                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
-                    <p className="font-medium">{issue.title}</p>
-                    {issue.detail && <p className="text-muted-foreground">{issue.detail}</p>}
-                  </div>
-                  <Button variant="outline" size="sm" disabled={retrying} aria-label={`Retry ${issue.title}`}
-                    onClick={() => void retryCalibre(issue.target)}>Retry</Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {documents && visible?.length === 0 && (showDismissed || !calibre.length) && (
+        {documents && visible?.length === 0 && (
           <p className="rounded-lg border p-4 text-sm text-muted-foreground">
             {showDismissed ? "No dismissed syncs." : "No syncs need review."}
           </p>

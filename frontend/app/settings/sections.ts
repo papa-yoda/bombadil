@@ -21,7 +21,7 @@ export const settingsSections = [
       ],
     }],
   },
-  { id: "library", label: "File Storage", children: [{ id: "ebook-library", label: "Calibre library" }] },
+  { id: "library", label: "OPDS", children: [] },
   {
     id: "koreader", label: "KOReader",
     children: [

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from app.database import get_db
 from app.routers.ebook_storage import stream_ebook
 from app.routers.integrations import require_same_origin
-from app.services import calibre_service, calibre_sync, obsidian
+from app.services import obsidian
 from app.services.ebook_storage import ebook_path, storage_backend, stored_ebook
 from app.services.integrations import integration_operation
 from app.services.koreader import ProgressAutomation, digest, settings
@@ -187,7 +187,6 @@ def send_ebook(book_id: int, data: SendDevice, conn: sqlite3.Connection = Depend
     ebook = stored_ebook(conn, book_id)
     if ebook is None or not ebook_path(ebook).is_file():
         raise HTTPException(404, "Upload an EPUB to Reading Tracker storage first.")
-    _check_calibre_copy(conn, ebook)
     # An explicit send can restore a book the reader has removed. A queued copy remains queued.
     conn.execute(
         """INSERT INTO koreader_deliveries (device_id, ebook_id) VALUES (?, ?)
@@ -196,32 +195,6 @@ def send_ebook(book_id: int, data: SendDevice, conn: sqlite3.Connection = Depend
     )
     conn.commit()
     return {"status": "queued"}
-
-
-def _check_calibre_copy(conn: sqlite3.Connection, ebook: sqlite3.Row) -> None:
-    folder = calibre_sync.library(conn)
-    if not folder:
-        return
-    book_id = ebook["book_id"]
-    linked = conn.execute(
-        "SELECT remote_id FROM calibre_entries WHERE library=? AND book_id=?", (folder, book_id),
-    ).fetchone()
-    if linked is None:
-        if conn.execute("SELECT 1 FROM calibre_entries WHERE book_id=?", (book_id,)).fetchone():
-            return
-        linked = conn.execute("SELECT calibre_id FROM books WHERE id=?", (book_id,)).fetchone()
-    if linked is None or linked[0] is None:
-        return
-    try:
-        path = calibre_service.get_book_file_path(linked[0], "EPUB")
-        if path is None or calibre_sync.file_sha256(path) == ebook["sha256"]:
-            return
-    except (OSError, sqlite3.Error) as exc:
-        raise HTTPException(503, "Could not verify the Calibre EPUB. Try again when the library is available.") from exc
-    raise HTTPException(
-        409, "Calibre and Bombadil have different EPUBs for this book. "
-        "Upload the copy you want to keep to this book in Bombadil before sending it to KOReader.",
-    )
 
 
 @router.get("/plugin.zip")
@@ -399,7 +372,6 @@ def download(delivery_id: int, conn: sqlite3.Connection = Depends(get_db), autho
     ).fetchone()
     if row is None:
         raise HTTPException(404, "Delivery no longer exists.")
-    _check_calibre_copy(conn, row)
     try:
         file = ebook_path(row).open("rb")
     except OSError as exc:

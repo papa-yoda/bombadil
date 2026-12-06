@@ -2,7 +2,7 @@
 
 Bombadil is a self-hosted app for keeping a reading list, tracking progress, and saving highlights. It can store EPUBs alongside your library.
 
-Calibre, KOReader, and AI providers are optional. Set up each integration independently when you need it.
+OPDS is enabled by default. KOReader and AI integrations are optional. Set up each integration independently when you need it.
 
 ## Quickstart
 
@@ -15,7 +15,7 @@ docker compose up -d --build
 Open http://localhost:3201 and add a book. Compose keeps the SQLite database and uploaded EPUBs in a named Docker volume. The first build downloads dependencies. Frontend fonts are bundled locally.
 
 - [Self-hosting](docs/self-hosting.md) covers configuration, backups, and upgrades.
-- [Integrations](docs/integrations.md) covers Calibre, KOReader, Markdown notes, and AI providers.
+- [Integrations](docs/integrations.md) covers OPDS, KOReader, Markdown notes, and AI providers.
 - [Development](docs/development.md) covers running the backend and frontend locally.
 
 ## Contributing

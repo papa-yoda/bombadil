@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiError, deleteBook, deleteFormat, deleteStoredEbook, getAuthorCredit, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
+import { ApiError, deleteBook, deleteStoredEbook, getAuthorCredit, getBook, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
 import { Book, Format, ITEM_TYPES, ItemType, Status, STATUS_ORDER } from "@/lib/types";
 import { Check, ChevronDown, CircleAlert, CircleCheck, Download, ImageIcon, Link2, LoaderCircle, Pause, Pencil, Play, Trash2, Unlink2, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -72,7 +72,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const form = { ...book, ...draft };
   const builtinStorage = book.ebook_storage === "builtin";
   const internal = book.internal_formats ?? (book.stored_ebook ? ["EPUB"] : []);
-  const ebookFormats = [...new Set([...internal, ...book.calibre_formats])];
+  const ebookFormats = internal;
   const hasChanges = Object.keys(draft).length > 0;
   const isDialog = presentation === "dialog";
   const Content = isDialog ? DialogContent : SheetContent;
@@ -260,8 +260,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     setRemovingFormat(true);
     setUploadError(null);
     try {
-      if (internal.includes(format)) await deleteStoredEbook(book.id, format);
-      else if (book.calibre_id !== null) await deleteFormat(book.calibre_id, format);
+      await deleteStoredEbook(book.id, format);
       onUpdated(await getBook(book.id));
       setDeletingFormat(null);
     } catch (err) {
@@ -735,11 +734,11 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                             ) : (
                               <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
                                 <a
-                                  href={internal.includes(fmt) ? getStoredEbookUrl(book.id, fmt) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
+                                  href={getStoredEbookUrl(book.id, fmt)}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
                                 >
                                   <Download size={14} />
-                                  {fmt} {book.file_sync?.[fmt] && <span role="img" aria-label={`Calibre sync ${book.file_sync[fmt]}`} title={book.file_sync[fmt]}>{({pending:"◷", success:"✓", failed:"!"} as Record<string,string>)[book.file_sync[fmt]]}</span>}
+                                  {fmt}
                                 </a>
                                 {editingBook && <button
                                   onClick={() => setDeletingFormat(fmt)}
@@ -789,7 +788,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 {editingBook && (confirmDelete ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm text-destructive">
-                      {!builtinStorage && book.ebook_library_available && book.calibre_id ? "Remove from library + Calibre?" : "Delete this book?"}
+                      Delete this book?
                     </span>
                     <Button variant="destructive" size="sm" onClick={handleDelete} disabled={saving || uploading || removingFormat}>Yes</Button>
                     <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>No</Button>

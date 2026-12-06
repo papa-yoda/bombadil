@@ -15,7 +15,6 @@ from app.models import (
 from app.reading_log import log_reading_progress
 from app.services import author_names, obsidian
 from app.services.list_names import get_or_create_list
-from app.services.calibre_service import calibre_available, get_book_formats, remove_from_calibre, sync_metadata_to_calibre
 from app.services.catalog_matching import catalog_match_rank, search_text
 from app.services.ebook_storage import StorageBackend, discard_file, ebook_path, storage_backend, stored_ebook
 from app.services.integrations import integration_operation
@@ -46,7 +45,7 @@ def _fetch_book(conn: sqlite3.Connection, book_id: int) -> dict:
         ).fetchall()
     ]
     backend = storage_backend(conn)
-    available = backend == "builtin" or calibre_available()
+    available = True
     ebook = stored_ebook(conn, book_id) if backend == "builtin" else None
     _populate_ebook_details(book, backend, available, ebook)
     _internal_details(conn, book)
@@ -55,13 +54,9 @@ def _fetch_book(conn: sqlite3.Connection, book_id: int) -> dict:
 
 def _internal_details(conn, book):
     book_id = book["id"]
-    from app.services.calibre_sync import library
-    if book.get("calibre_id") and conn.execute("SELECT 1 FROM calibre_entries WHERE library=? AND book_id=? AND state='legacy'", (library(conn),book_id)).fetchone():
-        book["calibre_formats"] = get_book_formats(book["calibre_id"])
     book["internal_formats"] = [r[0] for r in conn.execute("SELECT upper(fmt) FROM ebook_formats WHERE book_id=?", (book_id,))]
     if stored_ebook(conn, book_id):
         book["internal_formats"].append("EPUB")
-    book["file_sync"] = dict(conn.execute("SELECT upper(fmt),state FROM calibre_uploads WHERE book_id=?", (book_id,)))
 
 
 def _populate_ebook_details(
@@ -72,12 +67,6 @@ def _populate_ebook_details(
     book["ebook_library_available"] = available
     book["calibre_formats"] = []
     book["calibre_cover_url"] = None
-    if backend == "calibre" and available and (calibre_id := book.get("calibre_id")):
-        try:
-            book["calibre_formats"] = get_book_formats(calibre_id)
-            book["calibre_cover_url"] = f"/api/calibre/books/{calibre_id}/cover"
-        except (OSError, sqlite3.Error):
-            logger.debug("Could not load ebook details for book %s", book["id"], exc_info=True)
 
 
 def _sync_genres(conn: sqlite3.Connection, book_id: int, genres: list[str]) -> None:
@@ -89,26 +78,6 @@ def _sync_genres(conn: sqlite3.Connection, book_id: int, genres: list[str]) -> N
             "INSERT OR IGNORE INTO book_genres (book_id, genre_id) VALUES (?, ?)",
             (book_id, genre_id),
         )
-
-
-def _auto_sync_calibre(conn: sqlite3.Connection, book: dict) -> None:
-    """Sync metadata to Calibre if the book is linked."""
-    if book["ebook_storage"] != "calibre" or not book.get("calibre_id"):
-        return
-    try:
-        metadata = {
-            "title": book.get("title"),
-            "author": book.get("author"),
-            "rating": book.get("rating"),
-            "status": book.get("status"),
-            "isbn": book.get("isbn"),
-            "notes": book.get("notes"),
-            "cover_url": book.get("cover_url"),
-            "lists": book.get("lists", []),
-        }
-        sync_metadata_to_calibre(book["calibre_id"], metadata)
-    except Exception:
-        logger.warning("Failed to sync book %s to Calibre", book.get("id"), exc_info=True)
 
 
 def _sync_lists(conn: sqlite3.Connection, book_id: int, lists: list[str]) -> None:
@@ -162,7 +131,7 @@ def list_books(
     rows = conn.execute(query, params).fetchall()
     books = []
     backend = storage_backend(conn)
-    ebook_library_available = backend == "builtin" or calibre_available()
+    ebook_library_available = True
     ebooks = {}
     if backend == "builtin":
         ebooks = {row["book_id"]: row for row in conn.execute("SELECT * FROM stored_ebooks")}
@@ -507,22 +476,16 @@ def update_book(book_id: int, data: BookUpdate, conn: sqlite3.Connection = Depen
     if lists is not None:
         _sync_lists(conn, book_id, lists)
 
-    affected = []
     if review is not None:
-        affected = conn.execute(
-            "UPDATE books SET author = ?, updated_at = ? WHERE author = ? AND id != ? RETURNING id, calibre_id",
+        conn.execute(
+            "UPDATE books SET author = ?, updated_at = ? WHERE author = ? AND id != ?",
             (preferred, now, review.author, book_id),
-        ).fetchall()
+        )
         author_names.replace_credit(conn, review.author, preferred)
     conn.commit()
     if any(field in updates and updates[field] != existing[field] for field in obsidian.BOOK_METADATA_FIELDS):
         obsidian.queue_after_commit(conn)
-    result = _fetch_book(conn, book_id)
-    _auto_sync_calibre(conn, result)
-    for row in affected:
-        if row["calibre_id"]:
-            _auto_sync_calibre(conn, _fetch_book(conn, row["id"]))
-    return result
+    return _fetch_book(conn, book_id)
 
 
 @router.patch("/{book_id}/status", response_model=BookResponse)

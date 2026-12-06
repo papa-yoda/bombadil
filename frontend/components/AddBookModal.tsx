@@ -1,14 +1,13 @@
 "use client";
 
-import { ApiError, createBook, askAiIntegration, getAiIntegrationStatus, getEbookStorage, getBooks, importCalibre, uploadEbook } from "@/lib/api";
+import { ApiError, createBook, askAiIntegration, getAiIntegrationStatus, getBooks, uploadEbook } from "@/lib/api";
 import { AiLookupCandidate, Book, ITEM_TYPES, ItemType, OpenLibraryResult, Status, STATUS_ORDER } from "@/lib/types";
-import { ChevronDown, FileCheck, ImageIcon, Sparkles, Upload } from "lucide-react";
+import { ChevronDown, ImageIcon, Sparkles, Upload } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipPortal, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +23,7 @@ import { AuthorReviewDialog } from "./AuthorMatchReview";
 import { useAuthorReview } from "@/lib/useAuthorReview";
 
 import {
-  BOOK_SEARCH_DELAY, calibreFormats, canGroup, groupSearchResults, importableFormats, librarySearchRows, searchAllBookSources,
+  BOOK_SEARCH_DELAY, ebookFormats, canGroup, groupSearchResults, librarySearchRows, searchAllBookSources,
   type BookSearchResult,
 } from "@/lib/bookSearch";
 
@@ -60,17 +59,9 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
   }, []);
   const matchingRows = reviewResult ? results.filter(row => canGroup(row, reviewResult)) : [];
   const existing = reviewResult?.book ?? matchingRows.find(row => row.book)?.book;
-  const calibreMatches = matchingRows.flatMap(row => row.calibre && importableFormats(row.calibre).length ? [row.calibre] : []);
-  const calibre = reviewResult?.calibre ?? (calibreMatches.length === 1 ? calibreMatches[0] : undefined);
-  const linkedFormats = importableFormats(calibre);
-  const importId = !existing && linkedFormats.length ? calibre?.id ?? null : null;
-  const [formats, setFormats] = useState<string[] | null>(null);
-  const [storageError, setStorageError] = useState(false);
+  const formats = ebookFormats;
   useEffect(() => {
     getAiIntegrationStatus().then(({ enabled }) => setAiEnabled(enabled)).catch(() => setAiEnabled(false));
-    getEbookStorage().then(() => {
-      setFormats(calibreFormats);
-    }).catch(() => setStorageError(true));
   }, []);
   const [aiResults, setAiResults] = useState<AiLookupCandidate[] | null>(null);
   const [aiDraft, setAiDraft] = useState<AiLookupCandidate | null>(null);
@@ -99,10 +90,7 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
     else lookupInput.current?.focus({ preventScroll: true });
   }, [selected]);
 
-  const attachmentStatus = storageError ? "Could not load ebook storage settings."
-    : formats === null ? "Checking ebook storage…"
-    : formats.length === 0 ? "Calibre storage is unavailable. Check File Storage in Settings."
-    : formats.map((extension) => extension.slice(1).toUpperCase()).join(", ");
+  const attachmentStatus = formats.map((extension) => extension.slice(1).toUpperCase()).join(", ");
 
   const search = async (mode: "catalog" | "ai", localOnly = false, term = query.trim()) => {
     clearTimeout(debounce.current);
@@ -220,8 +208,8 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
       titleInput.current?.focus();
       return;
     }
-    if (importId === null && !savedBook && authorReview.pending) return;
-    if (importId === null && !savedBook && authorReview.blocked && preferred === undefined) {
+    if (!savedBook && authorReview.pending) return;
+    if (!savedBook && authorReview.blocked && preferred === undefined) {
       setReviewOpen(true);
       return;
     }
@@ -230,11 +218,6 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
     setSaveError(null);
     let book = savedBook;
     try {
-      if (importId !== null) {
-        await importCalibre([importId]);
-        onClose();
-        return;
-      }
       if (!book) {
         book = await createBook({
           ...form, title,
@@ -356,7 +339,7 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
               <section key={group.label} aria-label={group.label} className="space-y-1">
                 <h3 className="px-2 text-sm font-medium text-muted-foreground">{group.label}</h3>
                 {group.rows.map((row, index) => (
-                  <button type="button" key={row.book ? `book-${row.book.id}` : row.calibre ? `calibre-${row.calibre.id}` : row.catalog?.ol_key ?? index}
+                  <button type="button" key={row.book ? `book-${row.book.id}` : row.catalog?.ol_key ?? index}
                     className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-muted"
                     onClick={() => pickResult(row)}>
                     <span aria-hidden="true" className="shrink-0">
@@ -376,21 +359,6 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
                         ].filter(Boolean).join(" · ")}
                       </span>
                     </span>
-                    {importableFormats(row.calibre).length > 0 && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="ml-auto shrink-0 text-muted-foreground">
-                            <FileCheck aria-hidden="true" className="size-4" />
-                            <span className="sr-only">Matching file found in Calibre</span>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipPortal>
-                          <TooltipContent className="z-[60] max-w-[min(20rem,calc(100vw-2rem))] whitespace-normal break-words p-3 text-sm leading-relaxed">
-                            Matching file found in Calibre
-                          </TooltipContent>
-                        </TooltipPortal>
-                      </Tooltip>
-                    )}
                   </button>
                 ))}
               </section>
@@ -413,7 +381,7 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {existing && <Button variant="outline" onClick={() => onOpenBook(existing)}>Open existing book</Button>}
             {!savedBook && (
-              <fieldset disabled={saving || importId !== null} className="space-y-4">
+              <fieldset disabled={saving} className="space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor={`${formId}-title`}>Title <span className="text-muted-foreground">(required)</span></Label>
@@ -536,16 +504,7 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
             {savedBook && <p className="text-sm">“{savedBook.title}” was added to your library.</p>}
             <fieldset disabled={saving} className="space-y-1.5">
               <legend className="text-sm font-medium">eBook File (optional)</legend>
-              {importId !== null ? (
-                <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium">
-                  <FileCheck aria-hidden="true" className="size-4 shrink-0" />
-                  <span>Calibre · {linkedFormats.join(", ")}</span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {!existing && !calibre && calibreMatches.length > 1 && (
-                    <p className="basis-full text-sm text-muted-foreground">Multiple Calibre editions match. Go back and choose the edition you want to import.</p>
-                  )}
+              <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -589,8 +548,7 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
                     }}
                     className="hidden"
                   />
-                </div>
-              )}
+              </div>
             </fieldset>
           </div>
         )}
@@ -603,8 +561,8 @@ export default function AddBookModal({ onClose, onAdded, restoreFocus, initialQu
             ) : (
               <Button variant="ghost" className="min-h-11 md:min-h-0" disabled={saving} onClick={() => { if (initialMatch) { onClose(); return; } setSelected(false); setSaveError(null); setTitleInvalid(false); setShowCoverSearch(false); authorReview.start(null); }}>Back</Button>
             )}
-            <Button className="min-h-11 md:min-h-0" onClick={() => save()} disabled={saving || Boolean(existing && !savedBook) || (savedBook ? !ebookFile : importId === null && authorReview.pending)}>
-              {savedBook ? (saving ? "Attaching…" : "Retry attachment") : (importId !== null ? "Done" : saving ? "Adding…" : form.status === "TBR" ? "Add to backlog" : "Add item")}
+            <Button className="min-h-11 md:min-h-0" onClick={() => save()} disabled={saving || Boolean(existing && !savedBook) || (savedBook ? !ebookFile : authorReview.pending)}>
+              {savedBook ? (saving ? "Attaching…" : "Retry attachment") : (saving ? "Adding…" : form.status === "TBR" ? "Add to backlog" : "Add item")}
             </Button>
           </DialogFooter>
         )}

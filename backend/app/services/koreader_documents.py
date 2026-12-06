@@ -8,7 +8,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
-from app.services.calibre_service import list_book_files
 from app.services.ebook_storage import ebook_path
 
 logger = logging.getLogger(__name__)
@@ -31,32 +30,11 @@ def match_documents(
     if not documents:
         return {}
 
-    try:
-        files = list_book_files()
-    except (OSError, sqlite3.Error):
-        logger.warning("Could not read Calibre files for KOReader matching", exc_info=True)
-        files = []
-
-    books_by_calibre_id: dict[int, list[int]] = {}
-    for row in conn.execute("SELECT id, calibre_id FROM books WHERE calibre_id IS NOT NULL"):
-        books_by_calibre_id.setdefault(row["calibre_id"], []).append(row["id"])
-
     candidates: dict[str, dict[tuple[str, int], DocumentMatch]] = {}
 
     def add(hashes: set[str], source: tuple[str, int], match: DocumentMatch) -> None:
         for document in documents.intersection(hashes):
             candidates.setdefault(document, {})[source] = match
-
-    for calibre_id, title, path in files:
-        hashes = _path_hashes(path, path.name)
-        sidecar = path.with_suffix(".sdr") / f"metadata{path.suffix}.lua"
-        if checksum := _sidecar_checksum(sidecar):
-            hashes.add(checksum)
-        tracker_ids = books_by_calibre_id.get(calibre_id, [])
-        for book_id in tracker_ids:
-            add(hashes, ("book", book_id), DocumentMatch(book_id, title, path.name))
-        if not tracker_ids:
-            add(hashes, ("calibre", calibre_id), DocumentMatch(None, title, path.name))
 
     for ebook in conn.execute("""
         SELECT e.*, b.title FROM stored_ebooks e JOIN books b ON b.id = e.book_id

@@ -26,7 +26,7 @@ NEXT_PUBLIC_API_URL= BOOKS_API_URL=http://localhost:8000 npm run dev
 
 Open http://localhost:3000. The empty `NEXT_PUBLIC_API_URL` sends browser requests through Next.js. `BOOKS_API_URL` tells Next.js where to forward them.
 
-Use `npm run lint` in `frontend` to check TypeScript and React lint rules. For Calibre features that invoke its CLI, install Calibre or use the backend Docker image.
+Use `npm run lint` in `frontend` to check TypeScript and React lint rules.
 
 ## Reset to a sample library
 

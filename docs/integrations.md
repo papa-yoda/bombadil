@@ -2,27 +2,11 @@
 
 Use any of these integrations independently. Bombadil can track books, store uploaded EPUBs, and save manual highlights with its built-in storage.
 
-## Calibre
+## OPDS
 
-In **Settings → File Storage → Calibre library**, select the directory containing `metadata.db`. The backend needs access to the library files as well as the database. If Bombadil runs in Docker, create `compose.calibre.local.yml` with the following content and replace the example host path. Grant write access only if you intend to let Bombadil manage files in Calibre.
+Add `/opds` on your Bombadil server as a catalog in Readest or KOReader. For example, use `https://books.example.com/opds`. The catalog is enabled by default and lists books with files stored in Bombadil. Downloads serve the stored bytes directly. The catalog and downloads use the same access controls as the web app.
 
-```yaml
-services:
-  backend:
-    environment:
-      CALIBRE_LIBRARY_PATH: /calibre
-      EBOOK_LIBRARY_ROOTS: /calibre
-    volumes:
-      - /path/to/calibre/library:/calibre:ro
-```
-
-```sh
-docker compose -f compose.yml -f compose.calibre.local.yml up -d --build
-```
-
-Use the container path `/calibre` in the web app. If you want to move linked EPUBs into Bombadil storage, preview and copy them before switching the storage setting.
-
-Bombadil copies ebook files as-is and verifies Calibre uploads with SHA-256. Use KOReader's binary matching mode when copies have different filenames. If Calibre and Bombadil have different EPUBs for a linked book, upload the exact copy you want to keep to that book in Bombadil, then send it to KOReader after the Calibre upload succeeds. To keep an existing KOReader progress record, use the EPUB associated with that record.
+If you have a book that exists only in Calibre, upload the file to Bombadil to make it available in the catalog.
 
 ## KOReader
 
