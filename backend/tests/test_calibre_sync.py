@@ -121,6 +121,7 @@ class CalibreSyncTest(unittest.TestCase):
                 self.assertEqual(self.conn.execute("SELECT state FROM calibre_uploads").fetchone()[0],expected)
         self.conn.execute("UPDATE calibre_uploads SET state='pending',due=0")
         self.add(7,"PDF")
+        (self.folder / "7.pdf").write_bytes(b"pdf")
         with patch.object(sync.calibre,"add_book_to_calibre",return_value=7):
             sync.tick(self.conn)
         self.assertEqual(self.conn.execute("SELECT state FROM calibre_uploads").fetchone()[0],"success")
@@ -152,13 +153,66 @@ class CalibreSyncTest(unittest.TestCase):
                               (book, fmt, str(self.folder), "sample."+fmt))
         def create(path, metadata):
             self.add(13, path.suffix[1:].upper())
+            (self.folder / ("13" + path.suffix)).write_bytes(path.read_bytes())
             return 13
-        with patch.object(sync.calibre,"add_book_to_calibre",side_effect=create) as added, patch.object(sync.calibre,"_run_calibredb") as cli:
+        def add_format(command, remote, filename):
+            self.assertEqual(command, "add_format")
+            path = Path(filename)
+            self.file(int(remote), path.suffix[1:].upper())
+            (self.folder / (remote + path.suffix)).write_bytes(path.read_bytes())
+        with patch.object(sync.calibre,"add_book_to_calibre",side_effect=create) as added, patch.object(sync.calibre,"_run_calibredb",side_effect=add_format) as cli:
             sync.tick(self.conn)
         added.assert_called_once()
         self.assertEqual(cli.call_args.args[:2], ("add_format","13"))
         self.assertEqual(self.conn.execute("SELECT remote_id FROM calibre_entries").fetchall()[0][0],13)
         self.assertEqual([r[0] for r in self.conn.execute("SELECT state FROM calibre_uploads")],["success","success"])
+
+    def test_upload_reports_calibre_rewrite_until_exact_copy_is_verified(self):
+        self.add(1, "PDF")
+        book = self.conn.execute("INSERT INTO books(title,calibre_id) VALUES ('Book',1)").lastrowid
+        sync.save(self.conn, book, "pdf", "source.pdf", BytesIO(b"original"))
+        self.conn.execute(
+            "INSERT INTO calibre_uploads(book_id,fmt,library,filename,state) VALUES (?,'pdf',?,'source.pdf','pending')",
+            (book, str(self.folder)),
+        )
+        with patch.object(sync.calibre, "_run_calibredb"):
+            sync.tick(self.conn)
+            state, detail = self.conn.execute("SELECT state,detail FROM calibre_uploads").fetchone()
+            self.assertEqual(state, "pending")
+            self.assertIn("exact copy", detail)
+            (self.folder / "1.pdf").write_bytes(b"original")
+            self.conn.execute("UPDATE calibre_uploads SET due=0")
+            sync.tick(self.conn)
+        self.assertEqual(tuple(self.conn.execute("SELECT state,detail FROM calibre_uploads").fetchone()),
+                         ("success", None))
+
+    def test_calibre_epub_conflict_preserves_existing_copy_and_blocks_delivery(self):
+        from fastapi import HTTPException
+        from app.routers.koreader import SendDevice, download, send_ebook
+
+        self.add(1, "EPUB")
+        original = self.folder / "1.epub"
+        book = self.conn.execute("INSERT INTO books(title,calibre_id) VALUES ('Book',1)").lastrowid
+        self.conn.execute("INSERT INTO ebook_storage_settings (id, backend) VALUES (1, 'builtin')")
+        self.conn.execute("INSERT INTO calibre_entries VALUES (?,1,'manual',?,NULL)", (str(self.folder), book))
+        with original.open("rb") as stream:
+            sync.save(self.conn, book, "epub", "1.epub", stream, imported=True)
+        self.conn.commit()
+
+        original.write_bytes(b"changed")
+        sync.tick(self.conn)
+        self.assertIn("different EPUBs", self.conn.execute("SELECT detail FROM calibre_entries").fetchone()[0])
+        self.assertEqual(sync.ebook_path(sync.stored_ebook(self.conn, book)).read_bytes(), b"fixture")
+        with patch("app.routers.koreader._require_delivery"), patch("app.routers.koreader._device", return_value=1):
+            with self.assertRaisesRegex(HTTPException, "different EPUBs"):
+                send_ebook(book, SendDevice(device_id=1), self.conn)
+            original.write_bytes(b"fixture")
+            sync.tick(self.conn)
+            self.assertEqual(send_ebook(book, SendDevice(device_id=1), self.conn), {"status": "queued"})
+            delivery_id = self.conn.execute("SELECT id FROM koreader_deliveries").fetchone()[0]
+            original.write_bytes(b"changed after queueing")
+            with self.assertRaisesRegex(HTTPException, "different EPUBs"):
+                download(delivery_id, self.conn, authorization=None)
 
     def test_older_queue_recovers_missing_token(self):
         self.conn.execute("ALTER TABLE calibre_uploads DROP COLUMN token")

@@ -22,6 +22,8 @@ docker compose -f compose.yml -f compose.calibre.local.yml up -d --build
 
 Use the container path `/calibre` in the web app. If you want to move linked EPUBs into Bombadil storage, preview and copy them before switching the storage setting.
 
+Bombadil copies ebook files as-is and verifies Calibre uploads with SHA-256. Use KOReader's binary matching mode when copies have different filenames. If Calibre and Bombadil have different EPUBs for a linked book, upload the exact copy you want to keep to that book in Bombadil, then send it to KOReader after the Calibre upload succeeds. To keep an existing KOReader progress record, use the EPUB associated with that record.
+
 ## KOReader
 
 Progress sync uses KOReader's built-in sync feature. Follow the credentials and server instructions in **Settings → KOReader → Progress sync**. Install the companion plugin for ebook delivery and highlight uploads. Those two features can be enabled separately for each paired reader.

@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import sqlite3
 import tempfile
@@ -44,6 +45,11 @@ def save(conn, book, fmt, filename, stream, imported=False):
         conn.execute("INSERT OR REPLACE INTO ebook_formats VALUES (?,?,?,?)", (book, fmt, filename, stream.read()))
 
 
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def import_entry(conn, folder, entry):
     remote = entry["remote_id"]
     info = calibre.get_calibre_book(remote)
@@ -65,10 +71,20 @@ def import_entry(conn, folder, entry):
             return
         else:
             book = conn.execute("INSERT INTO books(title,author,format,calibre_id) VALUES (?,?,'eBook',?)", (info["title"], info["author"], remote)).lastrowid
-    conn.execute("UPDATE books SET calibre_id=? WHERE id=?", (remote,book))
     for path in paths:
         if not path.resolve().is_relative_to(Path(folder).resolve()):
             raise ValueError("File is outside the connected library.")
+    existing_epub = stored_ebook(conn, book)
+    for path in paths:
+        if (path.suffix.lower() == ".epub" and existing_epub
+                and file_sha256(path) != existing_epub["sha256"]):
+            raise ValueError(
+                "Calibre and Bombadil have different EPUBs for this book. "
+                "Upload the copy you want to keep to this book in Bombadil."
+            )
+
+    conn.execute("UPDATE books SET calibre_id=? WHERE id=?", (remote,book))
+    for path in paths:
         fmt = path.suffix[1:].lower()
         with path.open("rb") as stream:
             save(conn, book, fmt, path.name, stream, True)
@@ -85,10 +101,14 @@ def upload(conn, row):
             raise OSError("Calibre library is offline.")
         with tempfile.TemporaryDirectory() as tmp:
             if row["fmt"] == "epub":
-                path = ebook_path(stored_ebook(conn, book["id"]))
+                ebook = stored_ebook(conn, book["id"])
+                path = ebook_path(ebook)
             else:
                 path = Path(tmp) / ("book." + row["fmt"])
                 path.write_bytes(conn.execute("SELECT content FROM ebook_formats WHERE book_id=? AND fmt=?", key).fetchone()[0])
+            expected = file_sha256(path)
+            if row["fmt"] == "epub" and expected != ebook["sha256"]:
+                raise ValueError("The stored EPUB has changed on disk. Upload the original file again.")
             link = conn.execute("SELECT remote_id FROM calibre_entries WHERE library=? AND book_id=?", (row["library"], book["id"])).fetchone()
             remote = link[0] if link else book["calibre_id"]
             if remote and calibre.get_calibre_book(remote) is not None:
@@ -100,6 +120,12 @@ def upload(conn, row):
                 if previous and previous != remote:
                     conn.execute("DELETE FROM calibre_entries WHERE library=? AND remote_id=? AND book_id=?", (row["library"], previous, book["id"]))
                 conn.execute("UPDATE books SET calibre_id=? WHERE id=?", (remote, book["id"]))
+            saved = calibre.get_book_file_path(remote, row["fmt"])
+            if saved is None or file_sha256(saved) != expected:
+                raise OSError(
+                    "Calibre did not store an exact copy of the ebook. "
+                    "Check for Calibre plugins or jobs that rewrite files, then retry."
+                )
             conn.execute("INSERT OR REPLACE INTO calibre_entries VALUES (?,?,'copied',?,NULL)", (row["library"], remote, book["id"]))
         conn.execute("UPDATE calibre_uploads SET state='success',detail=NULL WHERE book_id=? AND fmt=?", key)
     except Exception as exc:
