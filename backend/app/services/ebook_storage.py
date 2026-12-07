@@ -24,7 +24,7 @@ EBOOK_MEDIA_TYPES = {
     "cbr": "application/vnd.comicbook-rar",
     "fb2": "application/x-fictionbook+xml",
 }
-DELIVERY_FORMATS = {"epub", "cbz"}
+DELIVERY_FORMATS = {"epub", "cbz", "cbr"}
 logger = logging.getLogger(__name__)
 
 
@@ -78,6 +78,13 @@ def _validate_cbz(path: Path) -> None:
     raise ValueError("Choose a valid CBZ archive containing comic pages.")
 
 
+def _validate_cbr(path: Path) -> None:
+    with path.open("rb") as archive:
+        signature = archive.read(8)
+    if not signature.startswith((b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")):
+        raise ValueError("Choose a CBR file in RAR format.")
+
+
 def save_ebook(
     conn: sqlite3.Connection,
     book_id: int,
@@ -107,7 +114,7 @@ def save_ebook(
             temp.flush()
             os.fsync(temp.fileno())
         if source_mtime_ns is None:
-            validator = _validate_cbz if fmt == "cbz" else _validate_epub
+            validator = {"epub": _validate_epub, "cbz": _validate_cbz, "cbr": _validate_cbr}[fmt]
             validator(temp_path)
         checksum = digest.hexdigest()
         path = _content_path(book_id, checksum, fmt)

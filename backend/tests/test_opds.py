@@ -88,3 +88,22 @@ class OpdsTests(unittest.TestCase):
                 [legacy] = koreader.poll(cbz=True, conn=conn, authorization=auth)["deliveries"]
                 self.assertEqual(legacy["filename"], "Legacy comic.cbz")
                 self.assertIsNone(conn.execute("SELECT 1 FROM ebook_formats WHERE book_id = 5").fetchone())
+
+                cbr = b"Rar!\x1a\x07\x01\x00example"
+                conn.execute("INSERT INTO books (id, title) VALUES (6, 'RAR comic'), (7, 'Legacy RAR comic')")
+                conn.execute("INSERT INTO ebook_formats VALUES (7, 'cbr', 'legacy.cbr', ?)", (cbr,))
+                conn.commit()
+                ebook_storage.upload_ebook(6, UploadFile(io.BytesIO(cbr), filename="comic.cbr"), conn)
+                koreader.send_ebook(7, koreader.SendDevice(device_id=1), conn)
+
+                self.assertEqual(koreader.poll(conn=conn, authorization=auth)["deliveries"], [])
+                self.assertEqual(koreader.poll(cbz=True, conn=conn, authorization=auth)["deliveries"], [legacy])
+                deliveries = koreader.poll(cbr=True, conn=conn, authorization=auth)["deliveries"]
+                self.assertEqual([delivery["filename"] for delivery in deliveries],
+                                 ["RAR comic.cbr", "Legacy RAR comic.cbr"])
+                for delivery in deliveries:
+                    with patch.object(koreader, "stream_ebook") as stream:
+                        koreader.download(delivery["id"], conn, auth)
+                    self.assertEqual(stream.call_args.args[2], "application/vnd.comicbook-rar")
+                    with stream.call_args.args[0] as handle:
+                        self.assertEqual(handle.read(), cbr)
