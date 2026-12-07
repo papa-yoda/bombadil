@@ -12,7 +12,7 @@ from starlette.responses import StreamingResponse
 
 from app.database import get_db
 from app.services.ebook_storage import (
-    CHUNK_SIZE, EBOOK_MEDIA_TYPES, discard_file, ebook_path, save_epub,
+    CHUNK_SIZE, DELIVERY_FORMATS, EBOOK_MEDIA_TYPES, discard_file, ebook_path, save_ebook,
     stored_ebook,
 )
 from app.services.integrations import integration_operation
@@ -25,15 +25,21 @@ router = APIRouter(prefix="/api/books", tags=["ebook files"])
 def upload_ebook(book_id: int, file: UploadFile, conn: sqlite3.Connection = Depends(get_db)):
     from app.routers.books import _fetch_book
 
+    conn.execute("BEGIN IMMEDIATE")
     if not conn.execute("SELECT 1 FROM books WHERE id=?", (book_id,)).fetchone():
         raise HTTPException(404, "Book not found.")
     filename = Path((file.filename or "").replace("\\", "/")).name
     fmt = Path(filename).suffix.lower()[1:]
     if fmt not in EBOOK_MEDIA_TYPES:
         raise HTTPException(400, "Unsupported ebook format.")
-    if fmt == "epub":
+    existing = {row["fmt"].lower() for row in conn.execute("SELECT fmt FROM ebook_formats WHERE book_id = ?", (book_id,))}
+    if ebook := stored_ebook(conn, book_id):
+        existing.add(ebook["fmt"])
+    if existing - {fmt}:
+        raise HTTPException(409, "Remove the other attached files before uploading this file.")
+    if fmt in DELIVERY_FORMATS:
         try:
-            save_epub(conn, book_id, filename, file.file)
+            save_ebook(conn, book_id, filename, file.file, fmt=fmt)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     else:
@@ -46,19 +52,18 @@ def upload_ebook(book_id: int, file: UploadFile, conn: sqlite3.Connection = Depe
 @router.get("/{book_id}/ebook")
 @integration_operation
 def download_ebook(book_id: int, fmt: str = "epub", conn: sqlite3.Connection = Depends(get_db)):
-    if fmt.lower() != "epub":
-        row = conn.execute("SELECT filename,content,length(content) AS size_bytes FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id,fmt.lower())).fetchone()
+    fmt = fmt.lower()
+    ebook = stored_ebook(conn, book_id)
+    if ebook is None or ebook["fmt"] != fmt:
+        row = conn.execute("SELECT filename,content,length(content) AS size_bytes FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id, fmt)).fetchone()
         if row is None:
             raise HTTPException(404, "File unavailable.")
-        return stream_ebook(BytesIO(row["content"]), row, EBOOK_MEDIA_TYPES.get(fmt.lower(), "application/octet-stream"))
-    ebook = stored_ebook(conn, book_id)
-    if ebook is None:
-        raise HTTPException(404, "No EPUB is stored for this book.")
+        return stream_ebook(BytesIO(row["content"]), row, EBOOK_MEDIA_TYPES.get(fmt, "application/octet-stream"))
     try:
         file = ebook_path(ebook).open("rb")
     except OSError as exc:
-        raise HTTPException(404, "The stored EPUB is unavailable.") from exc
-    return stream_ebook(file, ebook)
+        raise HTTPException(404, "The stored file is unavailable.") from exc
+    return stream_ebook(file, ebook, EBOOK_MEDIA_TYPES[fmt])
 
 
 def stream_ebook(file: BinaryIO, ebook: sqlite3.Row, media_type: str = "application/epub+zip") -> StreamingResponse:
@@ -76,13 +81,12 @@ def stream_ebook(file: BinaryIO, ebook: sqlite3.Row, media_type: str = "applicat
 @router.delete("/{book_id}/ebook", status_code=204)
 @integration_operation
 def delete_ebook(book_id: int, fmt: str = "epub", conn: sqlite3.Connection = Depends(get_db)):
-    if fmt.lower() != "epub":
-        conn.execute("DELETE FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id,fmt.lower()))
+    fmt = fmt.lower()
+    ebook = stored_ebook(conn, book_id)
+    if ebook is None or ebook["fmt"] != fmt:
+        conn.execute("DELETE FROM ebook_formats WHERE book_id=? AND fmt=?", (book_id, fmt))
         conn.commit()
         return
-    if not conn.execute("SELECT 1 FROM books WHERE id = ?", (book_id,)).fetchone():
-        raise HTTPException(404, "Book not found.")
-    if ebook := stored_ebook(conn, book_id):
-        conn.execute("DELETE FROM stored_ebooks WHERE book_id = ?", (book_id,))
-        conn.commit()
-        discard_file(ebook_path(ebook))
+    conn.execute("DELETE FROM stored_ebooks WHERE book_id = ?", (book_id,))
+    conn.commit()
+    discard_file(ebook_path(ebook))

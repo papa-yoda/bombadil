@@ -55,6 +55,8 @@ def init_db(db_path: str | Path | None = None) -> None:
 
     if "highlighted_at" not in {row["name"] for row in conn.execute("PRAGMA table_info(highlights)")}:
         conn.execute("ALTER TABLE highlights ADD COLUMN highlighted_at TEXT")
+    if "fmt" not in {row["name"] for row in conn.execute("PRAGMA table_info(stored_ebooks)")}:
+        conn.execute("ALTER TABLE stored_ebooks ADD COLUMN fmt TEXT NOT NULL DEFAULT 'epub'")
     initialize_list_names(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_books_calibre_id ON books(calibre_id)")
     document_columns = {row[1] for row in conn.execute("PRAGMA table_info(kosync_documents)")}

@@ -39,7 +39,7 @@ def catalog(conn: sqlite3.Connection = Depends(get_db)):
             formats.setdefault(row["book_id"], []).append(row["fmt"])
     for ebook in conn.execute("SELECT * FROM stored_ebooks"):
         if ebook_path(ebook).is_file():
-            formats.setdefault(ebook["book_id"], []).insert(0, "epub")
+            formats.setdefault(ebook["book_id"], []).insert(0, ebook["fmt"])
 
     for book in conn.execute("SELECT id, title, author, cover_url, updated_at FROM books ORDER BY title COLLATE NOCASE, id"):
         book_id = book["id"]

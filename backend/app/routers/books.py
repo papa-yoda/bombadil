@@ -55,8 +55,8 @@ def _fetch_book(conn: sqlite3.Connection, book_id: int) -> dict:
 def _internal_details(conn, book):
     book_id = book["id"]
     book["internal_formats"] = [r[0] for r in conn.execute("SELECT upper(fmt) FROM ebook_formats WHERE book_id=?", (book_id,))]
-    if stored_ebook(conn, book_id):
-        book["internal_formats"].append("EPUB")
+    if ebook := stored_ebook(conn, book_id):
+        book["internal_formats"].append(ebook["fmt"].upper())
 
 
 def _populate_ebook_details(

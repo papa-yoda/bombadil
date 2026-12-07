@@ -750,12 +750,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                               </div>
                             )
                           ))}
-                          {editingBook && (
-                            <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
-                              <Upload size={14} />
-                              {uploading ? "Uploading…" : "Add format"}
-                            </Button>
-                          )}
+
                         </div>
                       ) : editingBook ? (
                         <div className="flex items-center gap-2">
@@ -776,9 +771,9 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         </div>
                       ) : null}
                       {editingBook && (
-                        <p className="text-xs text-[hsl(var(--muted-foreground))]">File changes take effect immediately.</p>
+                        <p className="text-xs text-[hsl(var(--muted-foreground))]">One file per book. Remove the current file before uploading another format.</p>
                       )}
-                      {builtinStorage && book.stored_ebook && <SendToKOReader bookId={book.id} />}
+                      {builtinStorage && ebookFormats.some((format) => format === "EPUB" || format === "CBZ") && <SendToKOReader bookId={book.id} />}
                       {uploadError && (
                         <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
                       )}

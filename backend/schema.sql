@@ -157,7 +157,8 @@ CREATE TABLE IF NOT EXISTS stored_ebooks (
     filename TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
     sha256 TEXT NOT NULL,
-    source_mtime_ns INTEGER
+    source_mtime_ns INTEGER,
+    fmt TEXT NOT NULL DEFAULT 'epub'
 );
 
 CREATE TABLE IF NOT EXISTS koreader_settings (
