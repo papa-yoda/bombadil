@@ -31,7 +31,7 @@ local function request(server, token, path, method, data, sink, accept)
     local secure = server:sub(1, 8) == "https://"
     local transport = require(secure and "ssl.https" or "socket.http")
     local chunks = {}
-    local headers = { Accept = accept or (sink and "application/octet-stream, application/epub+zip, application/vnd.comicbook+zip" or "application/json") }
+    local headers = { Accept = accept or (sink and "application/octet-stream, application/epub+zip, application/vnd.comicbook+zip, application/vnd.comicbook-rar" or "application/json") }
     local body = data and json.encode(data)
     if token then headers.Authorization = "Bearer " .. token end
     if body then
@@ -80,7 +80,9 @@ local function save_delivery(config, delivery)
         if lfs.attributes(folder, "mode") ~= "directory" then return nil end
     end
     local filename = delivery.filename:gsub("[%c/\\:*?\"<>|]", "_")
-    local extension = (delivery.fmt == "cbz") and ".cbz" or ".epub"
+    local extensions = { epub = ".epub", cbz = ".cbz", cbr = ".cbr" }
+    local extension = extensions[delivery.fmt or "epub"]
+    if not extension then return nil end
     if filename:sub(-#extension):lower() ~= extension then filename = filename .. extension end
     local path = folder .. "/" .. filename
     if matches_file(path, delivery) then return path end
@@ -253,7 +255,7 @@ local function previous_annotations(encoded)
 end
 
 local function sync(config, pending, downloads, uploads, notes)
-    local code, state = request(config.server, config.token, "/sync?cbz=true")
+    local code, state = request(config.server, config.token, "/sync?cbz=true&cbr=true")
     if code == 401 then return { revoked = true, error = "Reader disconnected. Pair again." } end
     if code ~= 200 or type(state) ~= "table" then
         return { error = code and ("Sync request returned HTTP " .. code) or "Reading Tracker could not be reached." }

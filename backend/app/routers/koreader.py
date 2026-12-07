@@ -25,7 +25,7 @@ from app.services.koreader import ProgressAutomation, digest, settings
 from app.services.koreader_documents import match_documents
 from app.services.koreader_highlights import delete_highlight, store_highlight
 
-PLUGIN_VERSION = "0.5.0"
+PLUGIN_VERSION = "0.6.0"
 PLUGIN_DIRECTORY = Path(__file__).resolve().parents[1] / "koreader_plugin"
 PAIRING_SECONDS = 600
 router = APIRouter(prefix="/api/koreader", tags=["KOReader plugin"])
@@ -188,16 +188,18 @@ def send_ebook(book_id: int, data: SendDevice, conn: sqlite3.Connection = Depend
     ebook = stored_ebook(conn, book_id)
     if ebook is None:
         legacy = conn.execute(
-            "SELECT filename, content FROM ebook_formats WHERE book_id = ? AND fmt = 'cbz'",
+            """SELECT filename, content, fmt FROM ebook_formats
+               WHERE book_id = ? AND fmt IN ('cbz', 'cbr')
+               ORDER BY fmt DESC LIMIT 1""",
             (book_id,),
         ).fetchone()
         if legacy is not None:
             try:
-                ebook = save_ebook(conn, book_id, legacy["filename"], io.BytesIO(legacy["content"]), fmt="cbz")
+                ebook = save_ebook(conn, book_id, legacy["filename"], io.BytesIO(legacy["content"]), fmt=legacy["fmt"])
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
     if ebook is None or not ebook_path(ebook).is_file():
-        raise HTTPException(404, "Upload an EPUB or CBZ to Bombadil storage first.")
+        raise HTTPException(404, "Upload an EPUB, CBZ, or CBR to Bombadil storage first.")
     # An explicit send can restore a book the reader has removed. A queued copy remains queued.
     conn.execute(
         """INSERT INTO koreader_deliveries (device_id, ebook_id) VALUES (?, ?)
@@ -353,6 +355,7 @@ def poll(
     conn: sqlite3.Connection = Depends(get_db),
     authorization: str | None = Header(None),
     cbz: bool = False,
+    cbr: bool = False,
 ):
     device_id = _device(conn, authorization)
     device = conn.execute("SELECT ebook_delivery, highlight_uploads FROM koreader_devices WHERE id = ?",
@@ -366,9 +369,9 @@ def poll(
             """SELECT d.id, e.id AS ebook_id, b.title, e.size_bytes, e.sha256, e.fmt
                FROM koreader_deliveries d JOIN stored_ebooks e ON e.id = d.ebook_id
                JOIN books b ON b.id = e.book_id
-               WHERE d.device_id = ? AND d.delivered_at IS NULL AND (e.fmt = 'epub' OR ?)
+               WHERE d.device_id = ? AND d.delivered_at IS NULL AND (e.fmt = 'epub' OR (e.fmt = 'cbz' AND ?) OR (e.fmt = 'cbr' AND ?))
                ORDER BY d.id LIMIT 10""",
-            (device_id, cbz),
+            (device_id, cbz, cbr),
         ):
             delivery = dict(row)
             title = delivery.pop("title").strip() or "Untitled"

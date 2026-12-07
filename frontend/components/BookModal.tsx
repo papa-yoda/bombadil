@@ -773,7 +773,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                       {editingBook && (
                         <p className="text-xs text-[hsl(var(--muted-foreground))]">One file per book. Remove the current file before uploading another format.</p>
                       )}
-                      {builtinStorage && ebookFormats.some((format) => format === "EPUB" || format === "CBZ") && <SendToKOReader bookId={book.id} />}
+                      {builtinStorage && ebookFormats.some((format) => ["EPUB", "CBZ", "CBR"].includes(format)) && <SendToKOReader bookId={book.id} />}
                       {uploadError && (
                         <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
                       )}
