@@ -134,7 +134,7 @@ export default function KOReaderSetup() {
         id="readers-heading"
         title="Paired readers"
         description="Manage ebook delivery and highlight uploads for each KOReader device."
-        info="Deliveries require EPUBs in Bombadil storage. Auto-send queues new uploads for the selected readers. Turning off highlights keeps previously imported highlights."
+        info="Deliveries require EPUB or CBZ files in Bombadil storage. Auto-send queues new uploads for the selected readers. Turning off highlights keeps previously imported highlights."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" disabled={busy}

@@ -31,7 +31,7 @@ local function request(server, token, path, method, data, sink, accept)
     local secure = server:sub(1, 8) == "https://"
     local transport = require(secure and "ssl.https" or "socket.http")
     local chunks = {}
-    local headers = { Accept = accept or (sink and "application/epub+zip" or "application/json") }
+    local headers = { Accept = accept or (sink and "application/octet-stream, application/epub+zip, application/vnd.comicbook+zip" or "application/json") }
     local body = data and json.encode(data)
     if token then headers.Authorization = "Bearer " .. token end
     if body then
@@ -80,11 +80,12 @@ local function save_delivery(config, delivery)
         if lfs.attributes(folder, "mode") ~= "directory" then return nil end
     end
     local filename = delivery.filename:gsub("[%c/\\:*?\"<>|]", "_")
-    if not filename:lower():match("%.epub$") then filename = filename .. ".epub" end
+    local extension = (delivery.fmt == "cbz") and ".cbz" or ".epub"
+    if filename:sub(-#extension):lower() ~= extension then filename = filename .. extension end
     local path = folder .. "/" .. filename
     if matches_file(path, delivery) then return path end
     if lfs.symlinkattributes(path) then
-        path = folder .. "/" .. filename:sub(1, -6) .. "-" .. delivery.ebook_id:sub(1, 12) .. ".epub"
+        path = folder .. "/" .. filename:sub(1, -#extension - 1) .. "-" .. delivery.ebook_id:sub(1, 12) .. extension
         if matches_file(path, delivery) then return path end
         if lfs.symlinkattributes(path) then return nil end
     end
@@ -252,7 +253,7 @@ local function previous_annotations(encoded)
 end
 
 local function sync(config, pending, downloads, uploads, notes)
-    local code, state = request(config.server, config.token, "/sync")
+    local code, state = request(config.server, config.token, "/sync?cbz=true")
     if code == 401 then return { revoked = true, error = "Reader disconnected. Pair again." } end
     if code ~= 200 or type(state) ~= "table" then
         return { error = code and ("Sync request returned HTTP " .. code) or "Reading Tracker could not be reached." }
@@ -626,15 +627,22 @@ function Plugin:finishPairing(server, token, name)
     self:scheduleTrigger("startup", 1)
 end
 
-function Plugin:requestPairing()
+function Plugin:requestPairing(server)
     local previous = read_config()
     if previous.token then
         notify("This reader is already paired.")
         return
     end
-    local server = bundled_server or previous.server
+    server = server or bundled_server or previous.server
     if not server then
-        notify("Download a preconfigured plugin from Reading Tracker → Settings → KOReader.")
+        prompt("Reading Tracker server URL", "http://server:port/api/koreader", nil, function(address)
+            address = address:gsub("/+$", "")
+            if not address:match("^https?://[^/%s@?#]+/api/koreader$") then
+                notify("Enter the plugin server URL shown in Reading Tracker.")
+                return
+            end
+            self:requestPairing(address)
+        end)
         return
     end
     if not NetworkMgr:isConnected() then

@@ -1,4 +1,4 @@
-Bombadil companion plugin for KOReader 0.4.1
+Bombadil companion plugin for KOReader 0.5.0
 
 1. In Bombadil Settings > KOReader > Pair reader, download the preconfigured plugin.
 2. Extract readingtracker.koplugin into the plugins directory inside KOReader, replacing the previous version.
@@ -7,8 +7,8 @@ Bombadil companion plugin for KOReader 0.4.1
 
 If the reader is already paired, replace the plugin folder and restart KOReader to update it.
 
-Pair with a typed code is available in the plugin menu as an alternative.
-Use Set download folder to choose where EPUBs are saved. The default is a Reading Tracker folder under your KOReader home.
+For a standalone installation, use Tools > Reading Tracker > Pair reader and enter your Bombadil URL ending in /api/koreader when prompted. Pair with a typed code is also available in the plugin menu.
+Use Set download folder to choose where EPUB and CBZ files are saved. The default is a Reading Tracker folder under your KOReader home.
 
 Use Sync Notes to enable Markdown downloads and Notes folder to choose their destination.
 

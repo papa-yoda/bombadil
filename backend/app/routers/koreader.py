@@ -19,13 +19,13 @@ from app.database import get_db
 from app.routers.ebook_storage import stream_ebook
 from app.routers.integrations import require_same_origin
 from app.services import obsidian
-from app.services.ebook_storage import ebook_path, storage_backend, stored_ebook
+from app.services.ebook_storage import EBOOK_MEDIA_TYPES, ebook_path, save_ebook, storage_backend, stored_ebook
 from app.services.integrations import integration_operation
 from app.services.koreader import ProgressAutomation, digest, settings
 from app.services.koreader_documents import match_documents
 from app.services.koreader_highlights import delete_highlight, store_highlight
 
-PLUGIN_VERSION = "0.4.1"
+PLUGIN_VERSION = "0.5.0"
 PLUGIN_DIRECTORY = Path(__file__).resolve().parents[1] / "koreader_plugin"
 PAIRING_SECONDS = 600
 router = APIRouter(prefix="/api/koreader", tags=["KOReader plugin"])
@@ -184,9 +184,20 @@ def disconnect_device(device_id: int, conn: sqlite3.Connection = Depends(get_db)
 @integration_operation
 def send_ebook(book_id: int, data: SendDevice, conn: sqlite3.Connection = Depends(get_db)):
     _require_delivery(conn, data.device_id)
+    conn.execute("BEGIN IMMEDIATE")
     ebook = stored_ebook(conn, book_id)
+    if ebook is None:
+        legacy = conn.execute(
+            "SELECT filename, content FROM ebook_formats WHERE book_id = ? AND fmt = 'cbz'",
+            (book_id,),
+        ).fetchone()
+        if legacy is not None:
+            try:
+                ebook = save_ebook(conn, book_id, legacy["filename"], io.BytesIO(legacy["content"]), fmt="cbz")
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
     if ebook is None or not ebook_path(ebook).is_file():
-        raise HTTPException(404, "Upload an EPUB to Reading Tracker storage first.")
+        raise HTTPException(404, "Upload an EPUB or CBZ to Bombadil storage first.")
     # An explicit send can restore a book the reader has removed. A queued copy remains queued.
     conn.execute(
         """INSERT INTO koreader_deliveries (device_id, ebook_id) VALUES (?, ?)
@@ -338,7 +349,11 @@ def _require_delivery(conn: sqlite3.Connection, device_id: int) -> None:
 
 @router.get("/sync")
 @integration_operation
-def poll(conn: sqlite3.Connection = Depends(get_db), authorization: str | None = Header(None)):
+def poll(
+    conn: sqlite3.Connection = Depends(get_db),
+    authorization: str | None = Header(None),
+    cbz: bool = False,
+):
     device_id = _device(conn, authorization)
     device = conn.execute("SELECT ebook_delivery, highlight_uploads FROM koreader_devices WHERE id = ?",
                           (device_id,)).fetchone()
@@ -348,15 +363,17 @@ def poll(conn: sqlite3.Connection = Depends(get_db), authorization: str | None =
     deliveries = []
     if delivery_enabled:
         for row in conn.execute(
-            """SELECT d.id, e.id AS ebook_id, b.title, e.size_bytes, e.sha256
+            """SELECT d.id, e.id AS ebook_id, b.title, e.size_bytes, e.sha256, e.fmt
                FROM koreader_deliveries d JOIN stored_ebooks e ON e.id = d.ebook_id
                JOIN books b ON b.id = e.book_id
-               WHERE d.device_id = ? AND d.delivered_at IS NULL ORDER BY d.id LIMIT 10""",
-            (device_id,),
+               WHERE d.device_id = ? AND d.delivered_at IS NULL AND (e.fmt = 'epub' OR ?)
+               ORDER BY d.id LIMIT 10""",
+            (device_id, cbz),
         ):
             delivery = dict(row)
             title = delivery.pop("title").strip() or "Untitled"
-            delivery["filename"] = title if title.lower().endswith(".epub") else f"{title}.epub"
+            extension = f".{delivery['fmt']}"
+            delivery["filename"] = title if title.lower().endswith(extension) else f"{title}{extension}"
             deliveries.append(delivery)
     return {"highlight_uploads": bool(device["highlight_uploads"]), "highlight_deletions": True, "deliveries": deliveries}
 
@@ -375,8 +392,8 @@ def download(delivery_id: int, conn: sqlite3.Connection = Depends(get_db), autho
     try:
         file = ebook_path(row).open("rb")
     except OSError as exc:
-        raise HTTPException(404, "Stored EPUB is unavailable.") from exc
-    return stream_ebook(file, row)
+        raise HTTPException(404, "Stored file is unavailable.") from exc
+    return stream_ebook(file, row, EBOOK_MEDIA_TYPES[row["fmt"]])
 
 
 @router.post("/deliveries/{delivery_id}/received", status_code=204)

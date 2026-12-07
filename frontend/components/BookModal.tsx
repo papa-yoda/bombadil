@@ -1,8 +1,8 @@
 "use client";
 
-import { ApiError, deleteBook, deleteFormat, deleteStoredEbook, getAuthorCredit, getBook, getCalibreDownloadUrl, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
+import { ApiError, deleteBook, deleteStoredEbook, getAuthorCredit, getBook, getStoredEbookUrl, getDocumentsForBook, getUnlinkedDocuments, KoSyncDocument, linkDocument, reindexHashes, unlinkDocument, uploadEbook, updateBook, type AuthorCredit, type AuthorCreditReview } from "@/lib/api";
 import { Book, Format, ITEM_TYPES, ItemType, Status, STATUS_ORDER } from "@/lib/types";
-import { ChevronDown, CircleAlert, CircleCheck, Download, ImageIcon, Link2, LoaderCircle, Pause, Pencil, Play, Trash2, Unlink2, Upload, X } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, CircleCheck, Download, ImageIcon, Link2, LoaderCircle, Pause, Pencil, Play, Trash2, Unlink2, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,6 +63,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncAction, setSyncAction] = useState<string | null>(null);
+  const [matchFeedback, setMatchFeedback] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const syncButtonRef = useRef<HTMLButtonElement>(null);
@@ -71,7 +72,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const form = { ...book, ...draft };
   const builtinStorage = book.ebook_storage === "builtin";
   const internal = book.internal_formats ?? (book.stored_ebook ? ["EPUB"] : []);
-  const ebookFormats = [...new Set([...internal, ...book.calibre_formats])];
+  const ebookFormats = internal;
   const hasChanges = Object.keys(draft).length > 0;
   const isDialog = presentation === "dialog";
   const Content = isDialog ? DialogContent : SheetContent;
@@ -97,9 +98,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const totalPages = form.pages && form.pages > 0 ? form.pages : null;
   const progressBook = manualProgress ? form : book;
   const pageEntry = progressUnit === "page";
-  const progressValue = pageEntry
-    ? form.current_page ?? (totalPages !== null && form.progress !== null ? Math.round(totalPages * form.progress) : null)
-    : bookProgressPercentage(progressBook);
+  const percentage = bookProgressPercentage(progressBook);
+  const currentPage = progressBook.current_page ?? (totalPages !== null && progressBook.progress !== null
+    ? Math.round(totalPages * progressBook.progress) : null);
+  const progressValue = pageEntry ? currentPage : percentage;
   const resolvedAuthor = authorMatch.selection?.author ?? form.author;
   const relatedCredits = resolvedAuthor && resolvedAuthor !== book.author && authorCredit?.author === book.author
     && authorCredit.books.length > 1 ? authorCredit : null;
@@ -155,6 +157,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
   const runSync = async (pending: string, failure: string, action: () => Promise<void>) => {
     setSyncAction(pending);
     setSyncError(null);
+    setMatchFeedback(null);
     try {
       await action();
     } catch (err) {
@@ -169,6 +172,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     setUnlinkedDocs(null);
     await reindexHashes(book.id);
     const docs = await refreshSync();
+    if (docs.length && linkedDocs?.length) {
+      const added = docs.filter((doc) => !linkedDocs.some((linked) => linked.document === doc.document)).length;
+      setMatchFeedback(added ? `Linked ${added} new ${added === 1 ? "document" : "documents"}.` : "No new matches.");
+    }
     if (!docs.length) {
       const candidates = await getUnlinkedDocuments();
       setUnlinkedDocs(candidates);
@@ -253,8 +260,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
     setRemovingFormat(true);
     setUploadError(null);
     try {
-      if (internal.includes(format)) await deleteStoredEbook(book.id, format);
-      else if (book.calibre_id !== null) await deleteFormat(book.calibre_id, format);
+      await deleteStoredEbook(book.id, format);
       onUpdated(await getBook(book.id));
       setDeletingFormat(null);
     } catch (err) {
@@ -297,15 +303,15 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
           className="hidden"
         />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <fieldset disabled={saving} className="min-w-0 space-y-5 px-4 sm:px-6">
-            <header className="relative -mx-4 border-b bg-secondary/60 px-4 py-4 sm:-mx-6 sm:px-6 sm:py-5">
+          <fieldset disabled={saving} className="min-w-0 space-y-3 px-4 sm:px-6">
+            <header className="relative -mx-4 border-b bg-secondary/60 px-4 pt-5 pb-4 sm:-mx-6 sm:px-6 sm:pt-6 sm:pb-5">
               <SheetClose asChild>
-                <Button type="button" variant="outline" size="icon" aria-label="Close book" className="absolute right-3 top-3 size-9 rounded-full bg-card sm:right-4 sm:top-4">
+                <Button type="button" variant="outline" size="icon" aria-label="Close book" className="absolute right-3 top-2 size-9 rounded-full bg-card sm:right-4 sm:top-3">
                   <X />
                 </Button>
               </SheetClose>
-              <div className="flex gap-3 sm:gap-5">
-                <div className="w-24 shrink-0 self-start min-[375px]:w-26 sm:w-30">
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-4 sm:gap-x-5">
+                <div className="w-20 min-[375px]:w-24 sm:w-28">
                   <div className="group/cover relative">
                     <BookCover url={form.cover_url ?? null} calibreCoverUrl={form.calibre_cover_url} title={form.title ?? ""} author={form.author} size="md" className="aspect-[2/3] h-auto w-full" />
                     {editingBook && (
@@ -351,22 +357,27 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   {editingBook ? (
-                    <div className="space-y-2 pr-10">
+                    <div className="space-y-3">
                       <SheetTitle className="sr-only">Edit book</SheetTitle>
-                      <Label htmlFor={titleInputId}>Title</Label>
-                      <Textarea
-                        autoFocus
-                        id={titleInputId}
-                        rows={2}
-                        className="max-h-40 min-h-9 resize-none [field-sizing:content] font-[family-name:var(--font-serif)] text-xl leading-tight"
-                        value={form.title}
-                        onChange={(e) => set("title", e.target.value.replace(/[\r\n]+/g, " "))}
-                      />
-                      <AuthorPicker value={form.author} onChange={(author, existing) => {
-                        setReviewingAuthors(false);
-                        authorMatch.start(existing || author === book.author ? null : author);
-                        set("author", author);
-                      }} />
+                      <div className="space-y-1.5 pt-1">
+                        <Label className="block pr-10 leading-4" htmlFor={titleInputId}>Title</Label>
+                        <Textarea
+                          autoFocus
+                          id={titleInputId}
+                          rows={2}
+                          className="max-h-40 min-h-10 resize-none [field-sizing:content] font-[family-name:var(--font-serif)] text-xl font-semibold leading-tight"
+                          value={form.title}
+                          onChange={(e) => set("title", e.target.value.replace(/[\r\n]+/g, " "))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="block leading-4" htmlFor={`${titleInputId}-author`}>Author</Label>
+                        <AuthorPicker id={`${titleInputId}-author`} value={form.author} onChange={(author, existing) => {
+                          setReviewingAuthors(false);
+                          authorMatch.start(existing || author === book.author ? null : author);
+                          set("author", author);
+                        }} />
+                      </div>
                       {relatedCredits && !reviewingAuthors && (
                         <Button type="button" size="sm" variant="outline" disabled={authorMatch.pending} onClick={() => {
                           if (authorMatch.blocked) setAuthorPrompt({ action: "bulk" });
@@ -391,9 +402,6 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           </div>
                         </div>
                       )}
-                      <Field label="Pages">
-                        <Input aria-label="Pages" type="number" className={`${NUMBER_INPUT_STYLE} max-w-48`} value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
-                      </Field>
                     </div>
                   ) : (
                     <>
@@ -402,67 +410,110 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           {book.title}
                         </SheetTitle>
                       </div>
-                      {book.author && <p className="mt-2 text-pretty [overflow-wrap:anywhere] text-sm leading-5 text-muted-foreground">{book.author}</p>}
-                      <p className="mt-2 text-xs text-muted-foreground empty:hidden">{[book.format, book.pages && `${book.pages} pages`].filter(Boolean).join(" · ")}</p>
+                      {book.author && <p className="mt-1.5 text-pretty [overflow-wrap:anywhere] text-base leading-snug">{book.author}</p>}
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground empty:hidden">{[book.format, book.pages && `${book.pages} pages`].filter(Boolean).join(" · ")}</p>
                     </>
                   )}
-                  <div className="mt-2">
-                    <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={20} />
-                  </div>
-                  {editingBook ? (
-                    <div className="mt-2"><BookLabelPicker kind="genre" selected={form.genres} onChange={(value) => set("genres", value)} /></div>
-                  ) : book.genres.length > 0 && (
-                    <p aria-label="Genres" className="mt-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{book.genres.join(" · ")}</p>
+                  {!editingBook && (
+                    <>
+                      <div className="mt-2">
+                        <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={20} />
+                      </div>
+                      {book.genres.length > 0 && (
+                        <p aria-label="Genres" className="mt-1 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{book.genres.join(" · ")}</p>
+                      )}
+                    </>
                   )}
                 </div>
-              </div>
-              <div role="group" aria-label="Reading progress" className="mt-2 space-y-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
-                    <SelectTrigger className="w-auto shrink-0 gap-1.5 border-0 bg-transparent px-1 font-medium hover:bg-accent" aria-label="Reading status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs max-[360px]:gap-1">
-                    <div className="flex items-center rounded-md border border-input bg-card">
-                      <Input
-                        type="number"
-                        aria-label={pageEntry ? "Current page" : "Reading progress percentage"}
-                        aria-describedby={pageEntry && totalPages === null ? `${titleInputId}-page-count` : undefined}
-                        min={0}
-                        max={pageEntry ? totalPages ?? undefined : 100}
-                        step={1}
-                        readOnly={!manualProgress || syncBusy || (pageEntry && totalPages === null)}
-                        className={`${NUMBER_INPUT_STYLE} w-14 rounded-r-none border-0 bg-transparent px-2 text-right`}
-                        value={progressValue ?? ""}
-                        placeholder="—"
-                        onChange={(event) => {
-                          const value = event.currentTarget.valueAsNumber;
-                          const maximum = pageEntry ? totalPages : 100;
-                          if (maximum === null) return;
-                          const amount = Number.isFinite(value)
-                            ? Math.max(0, Math.min(maximum, Math.round(value)))
-                            : null;
-                          const fraction = amount === null ? null : amount / maximum;
-                          set("current_page", pageEntry ? amount
-                            : totalPages !== null && fraction !== null ? Math.round(totalPages * fraction) : null);
-                          set("progress", fraction);
-                        }}
-                      />
-                      <Select value={progressUnit} onValueChange={(value) => setProgressUnit(value as typeof progressUnit)}>
-                        <SelectTrigger aria-label="Progress entry unit" className="w-auto gap-1 rounded-l-none border-0 bg-transparent px-2 text-xs text-muted-foreground hover:bg-accent">
-                          <SelectValue>{pageEntry ? "page" : "%"}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="percentage">Percentage</SelectItem>
-                          <SelectItem value="page">Page</SelectItem>
-                        </SelectContent>
-                      </Select>
+                {editingBook && (
+                  <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 sm:grid-cols-2">
+                    <Field label="Pages">
+                      <Input aria-label="Pages" type="number" className={`${NUMBER_INPUT_STYLE} max-w-48`} value={form.pages ?? ""} onChange={(e) => set("pages", e.target.value ? +e.target.value : null)} />
+                    </Field>
+                    <Field label="Rating">
+                      <div className="flex min-h-9 items-center">
+                        <RatingStars value={form.rating} onChange={(rating) => set("rating", rating)} size={20} />
+                      </div>
+                    </Field>
+                    <div className="col-span-full">
+                      <BookLabelPicker kind="genre" selected={form.genres} onChange={(value) => set("genres", value)} />
                     </div>
-                    {pageEntry && totalPages !== null && <span className="text-muted-foreground">of {totalPages}</span>}
+                  </div>
+                )}
+              </div>
+              <div role="group" aria-label="Reading progress" className="mt-4 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="flex shrink-0 items-center">
+                    <Select value={form.status ?? "TBR"} onValueChange={(v) => set("status", v as Status)}>
+                      <SelectTrigger className="w-auto shrink-0 gap-1.5 border-0 bg-transparent px-1 font-medium hover:bg-accent" aria-label="Reading status">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {showReadingActions && book.status === "Reading" && (
+                      <>
+                        <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy || authorMatch.pending}>
+                          <Pause aria-hidden="true" />
+                        </Button>
+                        <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Mark finished" title="Mark finished" onClick={() => save("Finished")} disabled={syncBusy || authorMatch.pending}>
+                          <Check aria-hidden="true" />
+                        </Button>
+                      </>
+                    )}
+                    {showReadingActions && (book.status === "Up Next" || book.status === "Paused") && (
+                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Start reading" title="Start reading" onClick={() => save("Reading")} disabled={syncBusy || authorMatch.pending}>
+                        <Play aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right text-xs max-[360px]:gap-1">
+                    {synced ? (
+                      <span className="tabular-nums">
+                        {percentage === null ? "Progress unknown" : `${percentage}% read`}
+                        {currentPage !== null && ` · Page ${currentPage}${totalPages !== null ? ` of ${totalPages}` : ""}`}
+                      </span>
+                    ) : (
+                      <>
+                        <div className="flex items-center rounded-md border border-input bg-card">
+                          <Input
+                            type="number"
+                            aria-label={pageEntry ? "Current page" : "Reading progress percentage"}
+                            aria-describedby={pageEntry && totalPages === null ? `${titleInputId}-page-count` : undefined}
+                            min={0}
+                            max={pageEntry ? totalPages ?? undefined : 100}
+                            step={1}
+                            readOnly={!manualProgress || syncBusy || (pageEntry && totalPages === null)}
+                            className={`${NUMBER_INPUT_STYLE} w-14 rounded-r-none border-0 bg-transparent px-2 text-right`}
+                            value={progressValue ?? ""}
+                            placeholder="—"
+                            onChange={(event) => {
+                              const value = event.currentTarget.valueAsNumber;
+                              const maximum = pageEntry ? totalPages : 100;
+                              if (maximum === null) return;
+                              const amount = Number.isFinite(value)
+                                ? Math.max(0, Math.min(maximum, Math.round(value)))
+                                : null;
+                              const fraction = amount === null ? null : amount / maximum;
+                              set("current_page", pageEntry ? amount
+                                : totalPages !== null && fraction !== null ? Math.round(totalPages * fraction) : null);
+                              set("progress", fraction);
+                            }}
+                          />
+                          <Select value={progressUnit} onValueChange={(value) => setProgressUnit(value as typeof progressUnit)}>
+                            <SelectTrigger aria-label="Progress entry unit" className="w-auto gap-1 rounded-l-none border-0 bg-transparent px-2 text-xs text-muted-foreground hover:bg-accent">
+                              <SelectValue>{pageEntry ? "page" : "%"}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="percentage">Percentage</SelectItem>
+                              <SelectItem value="page">Page</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        {pageEntry && totalPages !== null && <span className="text-muted-foreground">of {totalPages}</span>}
+                      </>
+                    )}
                     {manualProgress && !syncBusy && Boolean(unlinkedDocs?.length) ? (
                       <Select open={documentPickerOpen} onOpenChange={setDocumentPickerOpen} value="" onValueChange={(hash) => runSync("Linking…", "Could not link the KOReader document.", async () => {
                         await linkDocument(hash, book.id);
@@ -522,34 +573,17 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         )}
                       </Tooltip>
                     )}
-                    {pageEntry && totalPages === null && (
-                      <p id={`${titleInputId}-page-count`} className="basis-full text-muted-foreground">Add a page count in the book header to enter a page number.</p>
-                    )}
-                  </div>
-                  <div className="ml-auto flex items-center empty:hidden">
-                    {showReadingActions && book.status === "Reading" && (
-                      <div className="flex items-center">
-                        <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Pause reading" title="Pause reading" onClick={() => save("Paused")} disabled={syncBusy || authorMatch.pending}>
-                          <Pause aria-hidden="true" />
-                        </Button>
-                        <Button type="button" size="sm" variant="ghost" className="h-9 shrink-0 px-1.5" aria-label="Mark finished" onClick={() => save("Finished")} disabled={syncBusy || authorMatch.pending}>
-                          Finish
-                        </Button>
-                      </div>
-                    )}
-                    {showReadingActions && (book.status === "Up Next" || book.status === "Paused") && (
-                      <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Start reading" title="Start reading" onClick={() => save("Reading")} disabled={syncBusy || authorMatch.pending}>
-                        <Play aria-hidden="true" />
-                      </Button>
-                    )}
                   </div>
                 </div>
-                <BookProgress book={progressBook} fullWidth hideLabel={!pageEntry} />
+                {!synced && pageEntry && totalPages === null && (
+                  <p id={`${titleInputId}-page-count`} className="text-right text-xs text-muted-foreground">Add a page count in the book header to enter a page number.</p>
+                )}
+                <BookProgress book={progressBook} fullWidth hideLabel={synced || !pageEntry} />
                 {showReadingActions && book.status === "Reading" && linkedDocs?.[0]?.meets_completion_threshold && (
-                  <p className="text-xs text-muted-foreground">KOReader is near the end. Use Finish to confirm.</p>
+                  <p className="text-xs text-muted-foreground">KOReader is near the end. Use Mark finished to confirm.</p>
                 )}
                 {synced && (
-                  <section ref={syncPanelRef} id={syncPanelId} aria-label="KOReader sync" hidden={!syncOpen} className="max-w-64 text-xs">
+                  <section ref={syncPanelRef} id={syncPanelId} aria-label="KOReader sync" hidden={!syncOpen} className="ml-auto max-w-64 text-xs">
                     <ul className="divide-y divide-border">
                       {linkedDocs?.map((doc) => (
                         <li key={doc.document} className="flex items-center justify-between gap-2 py-1">
@@ -581,6 +615,10 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         </li>
                       ))}
                     </ul>
+                    <Button type="button" variant="outline" size="sm" disabled={syncBusy} onClick={matchSync}>
+                      Find new matches
+                    </Button>
+                    <p role="status" className="text-muted-foreground">{matchFeedback}</p>
                   </section>
                 )}
                 <span role="status" className="sr-only">{syncBusy ? syncAction : unlinkedDocs !== null && !synced ? "No automatic KOReader match." : ""}</span>
@@ -612,7 +650,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
               </div>
               <div id={detailsId} hidden={!detailsOpen} className="space-y-4">
                 {editingBook ? (
-                  <div className="space-y-4">
+                  <div className="grid gap-x-4 gap-y-4 min-[420px]:grid-cols-2">
                     <Field label="Year">
                       <Input aria-label="Publication year" type="number" className={NUMBER_INPUT_STYLE} value={form.year_published ?? ""} onChange={(e) => set("year_published", e.target.value ? +e.target.value : null)} />
                     </Field>
@@ -624,10 +662,6 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                           {ITEM_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
                         </SelectContent>
                       </Select>
-                    </Field>
-
-                    <Field label="Source URL">
-                      <Input type="url" aria-label="Source URL" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
                     </Field>
 
                     <Field label="Format">
@@ -648,16 +682,20 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                       <Input aria-label="ISBN" value={form.isbn ?? ""} onChange={(e) => set("isbn", e.target.value || null)} />
                     </Field>
 
-                    <Field label="Edition / Translation">
+                    <Field label="Edition / Translation" wide>
                       <Input aria-label="Edition or translation" value={form.edition ?? ""} onChange={(e) => set("edition", e.target.value || null)} />
                     </Field>
 
-                    <Field label="Goodreads URL">
+                    <Field label="Source URL" wide>
+                      <Input type="url" aria-label="Source URL" value={form.source_url ?? ""} onChange={(e) => set("source_url", e.target.value || null)} />
+                    </Field>
+
+                    <Field label="Goodreads URL" wide>
                       <Input aria-label="Goodreads URL" value={form.goodreads_url ?? ""} onChange={(e) => set("goodreads_url", e.target.value || null)} />
                     </Field>
                   </div>
                 ) : (
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm tabular-nums sm:grid-cols-3">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm leading-5 tabular-nums sm:grid-cols-3">
                     <BookDetail label="Type" value={book.item_type} />
                     <BookDetail label="Source" value={book.source_url && /^https?:\/\//i.test(book.source_url) && (
                       <a href={book.source_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open source</a>
@@ -696,11 +734,11 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                             ) : (
                               <div key={fmt} className="inline-flex items-center rounded-md border overflow-hidden">
                                 <a
-                                  href={internal.includes(fmt) ? getStoredEbookUrl(book.id, fmt) : getCalibreDownloadUrl(book.calibre_id!, fmt)}
+                                  href={getStoredEbookUrl(book.id, fmt)}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--muted))] transition-colors"
                                 >
                                   <Download size={14} />
-                                  {fmt} {book.file_sync?.[fmt] && <span role="img" aria-label={`Calibre sync ${book.file_sync[fmt]}`} title={book.file_sync[fmt]}>{({pending:"◷", success:"✓", failed:"!"} as Record<string,string>)[book.file_sync[fmt]]}</span>}
+                                  {fmt}
                                 </a>
                                 {editingBook && <button
                                   onClick={() => setDeletingFormat(fmt)}
@@ -712,12 +750,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                               </div>
                             )
                           ))}
-                          {editingBook && (
-                            <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => fileInputRef.current?.click()} disabled={uploading || removingFormat}>
-                              <Upload size={14} />
-                              {uploading ? "Uploading…" : "Add format"}
-                            </Button>
-                          )}
+
                         </div>
                       ) : editingBook ? (
                         <div className="flex items-center gap-2">
@@ -738,9 +771,9 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                         </div>
                       ) : null}
                       {editingBook && (
-                        <p className="text-xs text-[hsl(var(--muted-foreground))]">File changes take effect immediately.</p>
+                        <p className="text-xs text-[hsl(var(--muted-foreground))]">One file per book. Remove the current file before uploading another format.</p>
                       )}
-                      {builtinStorage && book.stored_ebook && <SendToKOReader bookId={book.id} />}
+                      {builtinStorage && ebookFormats.some((format) => format === "EPUB" || format === "CBZ") && <SendToKOReader bookId={book.id} />}
                       {uploadError && (
                         <p role="alert" className="text-xs text-[hsl(var(--destructive))] mt-1">{uploadError}</p>
                       )}
@@ -750,7 +783,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
                 {editingBook && (confirmDelete ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm text-destructive">
-                      {!builtinStorage && book.ebook_library_available && book.calibre_id ? "Remove from library + Calibre?" : "Delete this book?"}
+                      Delete this book?
                     </span>
                     <Button variant="destructive" size="sm" onClick={handleDelete} disabled={saving || uploading || removingFormat}>Yes</Button>
                     <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>No</Button>
@@ -770,7 +803,7 @@ export default function BookModal({ book, onClose, onUpdated, onImported, onDele
             </section>
           </fieldset>
 
-          <fieldset disabled={saving} className="min-w-0 space-y-6 px-4 py-5 sm:px-6">
+          <fieldset disabled={saving} className="min-w-0 space-y-5 px-4 pt-3 pb-6 sm:space-y-6 sm:px-6 sm:pb-8">
             <BookLabelPicker compact={!editingBook} kind="list" selected={form.lists} onChange={(value) => set("lists", value)} />
 
             <BookHighlights key={`highlights-${book.id}`} bookId={book.id} title={book.title} author={book.author} />
@@ -811,15 +844,15 @@ function BookDetail({ label, value }: { label: string; value: React.ReactNode })
   return (
     <div>
       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 [overflow-wrap:anywhere]">{value}</dd>
+      <dd className="mt-1 [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="space-y-1.5">
-      <Label>{label}</Label>
+    <div className={`min-w-0 space-y-1.5${wide ? " col-span-full" : ""}`}>
+      <Label className="block leading-4">{label}</Label>
       {children}
     </div>
   );

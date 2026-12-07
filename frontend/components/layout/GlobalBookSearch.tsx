@@ -1,6 +1,6 @@
 "use client";
 
-import { FileCheck, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import AddBookModal from "@/components/AddBookModal";
 import BookCover from "@/components/BookCover";
@@ -8,7 +8,7 @@ import BookModal from "@/components/BookModal";
 import { publishBookChange } from "@/lib/bookChanges";
 import { Input } from "@/components/ui/input";
 import { getAiIntegrationStatus } from "@/lib/api";
-import { BOOK_SEARCH_DELAY, groupSearchResults, importableFormats, searchAllBookSources, type BookSearchResult } from "@/lib/bookSearch";
+import { BOOK_SEARCH_DELAY, groupSearchResults, searchAllBookSources, type BookSearchResult } from "@/lib/bookSearch";
 import type { Book } from "@/lib/types";
 
 export default function GlobalBookSearch({ className }: { className?: string }) {
@@ -171,9 +171,6 @@ export default function GlobalBookSearch({ className }: { className?: string }) 
                                 {[row.author, row.book?.status, !row.book && row.catalog?.year].filter(Boolean).join(" · ")}
                               </span>
                             </span>
-                            {importableFormats(row.calibre).length > 0 && (
-                              <FileCheck aria-label="Matching file found in Calibre" className="ml-auto size-4 shrink-0 text-muted-foreground" />
-                            )}
                           </button>
                         </li>
                       );

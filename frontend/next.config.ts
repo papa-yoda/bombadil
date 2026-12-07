@@ -5,8 +5,12 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       {
+        source: "/opds",
+        destination: `${process.env.BOOKS_API_URL || "http://localhost:8000"}/opds`,
+      },
+      {
         // AI requests use the dedicated route and its longer inference timeout.
-        source: "/api/:path((?!ai/|integrations(?:/|$)|obsidian/settings(?:/|$)|koreader/settings(?:/|$)).*)",
+        source: "/api/:path((?!ai/|obsidian/settings(?:/|$)|koreader/settings(?:/|$)).*)",
         destination: `${process.env.BOOKS_API_URL || "http://localhost:8000"}/api/:path*`,
       },
     ];

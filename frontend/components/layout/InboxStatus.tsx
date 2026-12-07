@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { calibreFailures, fetchCalibreStatus, getInbox, type KoSyncDocument } from "@/lib/api";
+import { getInbox, type KoSyncDocument } from "@/lib/api";
 
 const storageKey = "reading-tracker-inbox-read";
 
@@ -20,15 +20,13 @@ function taskKey(doc: KoSyncDocument) {
 
 const InboxContext = createContext<{
   documents: KoSyncDocument[] | null;
-  calibre: ReturnType<typeof calibreFailures>;
   unread: number;
   refresh: () => Promise<void>;
   markRead: (documents: KoSyncDocument[]) => void;
-}>({ documents: null, calibre: [], unread: 0, refresh: async () => {}, markRead: () => {} });
+}>({ documents: null, unread: 0, refresh: async () => {}, markRead: () => {} });
 
 export function InboxStatus({ children }: { children: ReactNode }) {
   const [documents, setDocuments] = useState<KoSyncDocument[] | null>(null);
-  const [calibre, setCalibre] = useState<ReturnType<typeof calibreFailures>>([]);
   const [read, setRead] = useState(() => {
     try { return readKeys(localStorage.getItem(storageKey)); } catch { return []; }
   });
@@ -45,9 +43,6 @@ export function InboxStatus({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     const version = ++request.current;
-    const calibreRequest = fetchCalibreStatus().then(status => {
-      if (version === request.current) setCalibre(calibreFailures(status));
-    }).catch(() => {});
     const items = await getInbox();
     if (version !== request.current) return;
     setDocuments(items);
@@ -61,7 +56,6 @@ export function InboxStatus({ children }: { children: ReactNode }) {
       const remaining = current.filter((key) => active.has(key));
       return remaining.length === current.length ? current : remaining;
     });
-    await calibreRequest;
   }, []);
 
   useEffect(() => {
@@ -94,7 +88,7 @@ export function InboxStatus({ children }: { children: ReactNode }) {
 
   const readSet = new Set(read);
   const unread = documents?.filter((doc) => !readSet.has(taskKey(doc))).length ?? 0;
-  return <InboxContext.Provider value={{ documents, calibre, unread: unread + calibre.length, refresh, markRead }}>{children}</InboxContext.Provider>;
+  return <InboxContext.Provider value={{ documents, unread, refresh, markRead }}>{children}</InboxContext.Provider>;
 }
 
 export function useInbox() {

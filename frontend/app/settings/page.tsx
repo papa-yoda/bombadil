@@ -3,13 +3,13 @@ import SettingsNavigation from "./_components/SettingsNavigation";
 import AiSettings from "./ai/AiSettings";
 import AppearanceSettings from "./appearance/AppearanceSettings";
 import KOReaderSetup from "./koreader/KOReaderSetup";
-import EbookStorage from "./library/EbookStorage";
+
 import ObsidianSettings from "./obsidian/ObsidianSettings";
 import { settingsSections } from "./sections";
 
 const content = {
   ai: { description: "Manage providers and prompts.", component: <AiSettings /> },
-  library: { description: "Manage ebook files and optional Calibre access.", component: <EbookStorage /> },
+  library: { description: "Download stored ebooks in Readest or KOReader.", component: <p>Add <a className="underline" href="/opds">/opds</a> on this server as an OPDS catalog in your reader.</p> },
   koreader: { description: "Set up progress sync, ebook delivery, and highlights.", component: <KOReaderSetup /> },
   "highlight-export": { description: "Export highlights and quotes as Markdown notes.", component: <ObsidianSettings /> },
   appearance: { description: "Choose a theme for this device.", component: <AppearanceSettings /> },

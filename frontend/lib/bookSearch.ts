@@ -1,4 +1,4 @@
-import { getBooks, getEbookStorage, searchCalibreBooks, searchOpenLibrary } from "@/lib/api";
+import { getBooks, searchOpenLibrary } from "@/lib/api";
 import type { Book, OpenLibraryResult } from "@/lib/types";
 
 export type BookSearchResult = {
@@ -6,15 +6,10 @@ export type BookSearchResult = {
   author: string | null;
   book?: Book;
   catalog?: OpenLibraryResult;
-  calibre?: Awaited<ReturnType<typeof searchCalibreBooks>>[number];
 };
 
 export const BOOK_SEARCH_DELAY = 300;
-export const calibreFormats = [".epub", ".pdf", ".mobi", ".azw3", ".cbz", ".cbr", ".fb2"];
-
-export function importableFormats(entry: BookSearchResult["calibre"]) {
-  return (entry?.formats ?? []).filter(format => calibreFormats.includes(`.${format.toLowerCase()}`));
-}
+export const ebookFormats = [".epub", ".pdf", ".mobi", ".azw3", ".cbz", ".cbr", ".fb2"];
 
 function matchKey(title: string, author: string) {
   const normalize = (value: string) => value.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
@@ -24,10 +19,6 @@ function matchKey(title: string, author: string) {
 }
 
 export function canGroup(first: BookSearchResult, second: BookSearchResult) {
-  const calibreLink = first.book?.calibre_id && second.calibre
-    ? [first.book.calibre_id, second.calibre.id]
-    : second.book?.calibre_id && first.calibre ? [second.book.calibre_id, first.calibre.id] : null;
-  if (calibreLink) return calibreLink[0] === calibreLink[1];
   const isbn = (row: BookSearchResult) => (row.catalog?.isbn ?? row.book?.isbn)?.replace(/[\s-]/g, "").toUpperCase();
   const a = isbn(first);
   const b = isbn(second);
@@ -59,13 +50,10 @@ export async function searchAllBookSources(
   });
   const catalog = searchOpenLibrary(term, undefined, signal).then<BookSearchResult[]>(items =>
     items.map(catalog => ({ title: catalog.title, author: catalog.author, catalog })));
-  const calibre = getEbookStorage(signal).then<BookSearchResult[]>(async storage => storage.calibre_available
-    ? (await searchCalibreBooks(term, signal)).map(calibre => ({ title: calibre.title, author: calibre.author, calibre }))
-    : []);
-  const sources = await Promise.allSettled([library, catalog, calibre]);
+  const sources = await Promise.allSettled([library, catalog]);
   const rows: BookSearchResult[] = [];
   const errors: string[] = [];
-  const labels = ["Bombadil", "Open Library", "Calibre"];
+  const labels = ["Bombadil", "Open Library"];
   sources.forEach((source, index) => {
     if (source.status === "rejected") {
       errors.push(labels[index]);
@@ -73,7 +61,7 @@ export async function searchAllBookSources(
     }
     for (const row of source.value) {
       const match = rows.findIndex(other => canGroup(other, row)
-        && !(row.catalog && other.catalog) && !(row.book && other.book) && !(row.calibre && other.calibre));
+        && !(row.catalog && other.catalog) && !(row.book && other.book));
       if (match < 0) rows.push(row);
       else rows[match] = { ...rows[match], ...row, title: rows[match].title, author: rows[match].author };
     }

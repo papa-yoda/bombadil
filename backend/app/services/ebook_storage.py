@@ -5,57 +5,31 @@ import logging
 import os
 import sqlite3
 import tempfile
-from contextlib import closing
 from pathlib import Path
 from typing import BinaryIO, Literal
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from app import database
-from app.services.integrations import get_settings
 from app.services.koreader import enqueue_after_upload
 
-StorageBackend = Literal["builtin", "calibre"]
+StorageBackend = Literal["builtin"]
 CHUNK_SIZE = 1024 * 1024
+EBOOK_MEDIA_TYPES = {
+    "epub": "application/epub+zip",
+    "pdf": "application/pdf",
+    "mobi": "application/x-mobipocket-ebook",
+    "azw3": "application/vnd.amazon.ebook",
+    "cbz": "application/vnd.comicbook+zip",
+    "cbr": "application/vnd.comicbook-rar",
+    "fb2": "application/x-fictionbook+xml",
+}
+DELIVERY_FORMATS = {"epub", "cbz"}
 logger = logging.getLogger(__name__)
 
 
 def storage_backend(conn: sqlite3.Connection) -> StorageBackend:
-    row = conn.execute("SELECT backend FROM ebook_storage_settings WHERE id = 1").fetchone()
-    if row:
-        return row[0]
-    calibre = get_settings("ebook-library", conn)
-    if calibre.enabled and calibre.effective_folder:
-        if (Path(calibre.effective_folder) / "metadata.db").is_file() or conn.execute(
-            "SELECT 1 FROM books WHERE calibre_id IS NOT NULL LIMIT 1",
-        ).fetchone():
-            return "calibre"
     return "builtin"
-
-
-def change_storage(conn: sqlite3.Connection, backend: StorageBackend) -> None:
-    conn.execute(
-        """INSERT INTO ebook_storage_settings (id, backend) VALUES (1, ?)
-           ON CONFLICT(id) DO UPDATE SET backend = excluded.backend""",
-        (backend,),
-    )
-    conn.commit()
-
-
-def initialize_storage() -> None:
-    with closing(sqlite3.connect(database.DB_PATH)) as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO ebook_storage_settings (id, backend) VALUES (1, ?)",
-            (storage_backend(conn),),
-        )
-        settings = get_settings("ebook-library", conn)
-        if settings.enabled:
-            conn.execute("INSERT OR IGNORE INTO integration_settings(integration,enabled,folder) VALUES ('ebook-library',1,?)", (settings.folder,))
-        if storage_backend(conn) == "calibre" and settings.effective_folder:
-            conn.execute("""INSERT OR IGNORE INTO calibre_entries(library,remote_id,state,book_id)
-                            SELECT ?,calibre_id,'legacy',id FROM books WHERE calibre_id IS NOT NULL""", (settings.effective_folder,))
-            conn.execute("UPDATE ebook_storage_settings SET backend='builtin' WHERE id=1")
-        conn.commit()
 
 
 def storage_directory() -> Path:
@@ -67,11 +41,11 @@ def stored_ebook(conn: sqlite3.Connection, book_id: int) -> sqlite3.Row | None:
 
 
 def ebook_path(ebook: sqlite3.Row) -> Path:
-    return _content_path(ebook["book_id"], ebook["sha256"])
+    return _content_path(ebook["book_id"], ebook["sha256"], ebook["fmt"])
 
 
-def _content_path(book_id: int, digest: str) -> Path:
-    return storage_directory() / f"{book_id}-{digest}.epub"
+def _content_path(book_id: int, digest: str, fmt: str) -> Path:
+    return storage_directory() / f"{book_id}-{digest}.{fmt}"
 
 
 def discard_file(path: Path) -> None:
@@ -92,12 +66,25 @@ def _validate_epub(path: Path) -> None:
     raise ValueError("Choose a valid EPUB file.")
 
 
-def save_epub(
+def _validate_cbz(path: Path) -> None:
+    try:
+        with ZipFile(path) as archive:
+            if any(not entry.is_dir() and Path(entry.filename).suffix.lower() in
+                   {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".jpx", ".jp2", ".jxr", ".pnm"}
+                   for entry in archive.infolist()):
+                return
+    except BadZipFile:
+        pass
+    raise ValueError("Choose a valid CBZ archive containing comic pages.")
+
+
+def save_ebook(
     conn: sqlite3.Connection,
     book_id: int,
     filename: str,
     source: BinaryIO,
     *,
+    fmt: str = "epub",
     source_mtime_ns: int | None = None,
     commit: bool = True,
 ) -> sqlite3.Row:
@@ -120,10 +107,11 @@ def save_epub(
             temp.flush()
             os.fsync(temp.fileno())
         if source_mtime_ns is None:
-            _validate_epub(temp_path)
+            validator = _validate_cbz if fmt == "cbz" else _validate_epub
+            validator(temp_path)
         checksum = digest.hexdigest()
-        path = _content_path(book_id, checksum)
-        same_content = previous is not None and previous["sha256"] == checksum
+        path = _content_path(book_id, checksum, fmt)
+        same_content = previous is not None and previous["sha256"] == checksum and previous["fmt"] == fmt
         if not same_content or not path.is_file():
             temp_path.replace(path)
             published = path
@@ -132,13 +120,14 @@ def save_epub(
         if previous is not None and not same_content:
             conn.execute("DELETE FROM koreader_deliveries WHERE ebook_id = ?", (previous["id"],))
         conn.execute(
-            """INSERT INTO stored_ebooks (id, book_id, filename, size_bytes, sha256, source_mtime_ns)
-               VALUES (?, ?, ?, ?, ?, ?)
+            """INSERT INTO stored_ebooks (id, book_id, filename, size_bytes, sha256, fmt, source_mtime_ns)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(book_id) DO UPDATE SET id=excluded.id, filename=excluded.filename,
-                   size_bytes=excluded.size_bytes, sha256=excluded.sha256,
+                   size_bytes=excluded.size_bytes, sha256=excluded.sha256, fmt=excluded.fmt,
                    source_mtime_ns=excluded.source_mtime_ns""",
-            (ebook_id, book_id, filename, size, checksum, source_mtime_ns),
+            (ebook_id, book_id, filename, size, checksum, fmt, source_mtime_ns),
         )
+        conn.execute("DELETE FROM ebook_formats WHERE book_id = ? AND fmt = ?", (book_id, fmt))
         if source_mtime_ns is None:
             enqueue_after_upload(conn, ebook_id)
         if commit:
